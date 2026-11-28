@@ -678,7 +678,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/farm/chicken-feed": return json(await farm.feedChickens(user, String(body.strain || "").slice(0, 80), Number(body.n)));
     case "/api/farm/chicken-collect": return json(await farm.collectEggs(user));
     case "/api/farm/chest": return json(await farm.chestMove(user, String(body.strain || "").slice(0, 80), Number(body.delta || 0)));
-    case "/api/farm/stall": return json(await farm.listItem(user, String(body.item || "").slice(0, 80), Number(body.delta || 0)));
+    case "/api/farm/stall": return json(await farm.listItem(user, String(body.item || "").slice(0, 80), Number(body.delta || 0), body.items));
     case "/api/farm/sales/seen": return json(await farm.salesSeen(user));
     case "/api/farm/buy": {
       const [p] = await q("SELECT name FROM g_profiles WHERE user = ?", [user.id]);

@@ -690,7 +690,7 @@ async function normFlour(uid: number) {
   // товарам не выдаётся; попасть к игроку он может разве что покупкой у того, кто давно не заходил, — подхватим через полчаса.
   const last = NORM_MEM.get(uid) || 0; if (now() - last < NORM_EVERY) return;
   if (NORM_MEM.size > 5000) NORM_MEM.clear(); NORM_MEM.set(uid, now());
-  const old = "({c} LIKE '%@%' AND {c} NOT LIKE '%@g:%' AND {c} NOT LIKE '%@r:%' OR {c} IN ('p:soup', 'soup'))";   // простой суп — из обычного мха
+  const old = "({c} LIKE '%@%' AND {c} NOT LIKE '%@g:%' AND {c} NOT LIKE '%@r:%' AND {c} NOT LIKE '%@h:%' OR {c} IN ('p:soup', 'soup'))";   // простой суп — из обычного мха
   const rows = [...(await q(`SELECT 'barn', strain, count FROM f_barn WHERE user = ? AND ${old.replaceAll("{c}", "strain")}`, [uid])),
                 ...(await q(`SELECT 'stall', item, listed FROM f_stall WHERE user = ? AND ${old.replaceAll("{c}", "item")}`, [uid])),
                 ...(await q(`SELECT 'job', recipe, 0 FROM f_jobs WHERE user = ? AND ${old.replaceAll("{c}", "recipe")}`, [uid])),
@@ -702,7 +702,7 @@ async function normFlour(uid: number) {
     if (rec === "soup" && !sortOf(id)) return (id.startsWith("p:") ? "p:" : "") + "soup@r:moss:2";
     if (r && g && RAW_MAIN[rec] === g.shape) return (id.startsWith("p:") ? "p:" : "") + rec + "@" + rawKey(g);
     if (!r || !g || !(rec === "flour" || r.needs["p:flour"])) return null;
-    return (id.startsWith("p:") ? "p:" : "") + rec + "@" + flourKey(g); };
+    return (id.startsWith("p:") ? "p:" : "") + rec + "@" + flourGradeKey(g); };
   for (const [where, id, n] of rows) {
     const to = conv(String(id)); if (!to || to === id) continue;
     if (where === "barn") await DB.batch([DB.prepare("INSERT INTO f_barn (user, strain, count) VALUES (?, ?, ?) ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count").bind(uid, to, Number(n)),
@@ -1443,16 +1443,23 @@ PRODUCTS["p:gem"] = { name: "Лунный самоцвет", dust: 30 };
 PRODUCTS["p:gem-crop"] = { name: "Бирюзовый самоцвет", dust: 30 }; PRODUCTS["p:gem-seed"] = { name: "Травяной самоцвет", dust: 50 };
 PRODUCTS["p:gem-dew"] = { name: "Золотой самоцвет", dust: 30 }; PRODUCTS["p:gem-cross"] = { name: "Розовый самоцвет", dust: 30 };              // продаёт странник в полнолуние; мельница мелет его в самоцветную пыль              // остаётся, когда сгорает огненное растение — редкий и ценный
 // Мука помнит сорт колосьев («p:flour@<сорт>»), а выпечка — сорт муки («p:bread@<сорт>», его просьба 2026-11-14):
-// из разной пшеницы — разная мука и разная выпечка. Цена: мука = цена колоса + 2; выпечка = рецепт + разница муки от пшеничной.
+// из разной пшеницы — разная мука и разная выпечка. Помол повышает цену колосьев на 20%, минимум на 2 пыли. Выпечка учитывает цену муки.
 const BASE_FLOUR = 7;
 export function sortOf(id: string) { const i = id.indexOf("@"); return i < 0 ? "" : id.slice(i + 1); }
 function recipeOf(id: string) { const r = id.startsWith("p:") ? id.slice(2) : id, i = r.indexOf("@"); return i < 0 ? r : r.slice(0, i); }
 // Сорт муки (его правка 2026-11-15: «повторы с одинаковым названием, но разной ценой»): мука помнит расцветку колосьев
 // и получает сорт по их цене — второй (колосья до ✦7), первый (до ✦10), высший (дороже). Одинаковая мука — одна ячейка.
-// Ключ сорта: «g:<расцветка>:<сорт>[:m]» (m — мифическая), мука «p:flour@g:frost:0», хлеб «p:bread@g:frost:0».
+// Ключ сорта: «g:<расцветка>:<сорт>[:m][:v<цена>]». Точная цена нужна, когда помол дороже базовой цены сорта.
 const FLOUR_PRICE = [15, 11, 7], GRADE_NAME = ["высший сорт", "первый сорт", "второй сорт"];
 function gradeOf(dust: number) { return dust <= 7 ? 2 : dust <= 10 ? 1 : 0; }
-export function flourKey(g: Strain) { return "g:" + g.color + ":" + gradeOf(g.myth ? g.dust / 3 : g.dust) + (g.myth ? ":m" : ""); }
+function flourGradeKey(g: Strain) {
+  return "g:" + g.color + ":" + gradeOf(g.myth ? g.dust / 3 : g.dust) + (g.myth ? ":m" : "");
+}
+export function flourKey(g: Strain) {
+  const grainDust = g.myth ? g.dust / 3 : g.dust, grade = gradeOf(grainDust);
+  const dust = Math.round(grainDust + Math.max(2, grainDust * .2));
+  return pricedSort(flourGradeKey(g), Math.max(dust, FLOUR_PRICE[grade]) * (g.myth ? 3 : 1), FLOUR_PRICE);
+}
 // Блюда без муки (его правка 2026-11-15: «нужно, чтобы всё различалось по сырью») помнят главное сырьё рецепта:
 // суп — мох, похлёбка — грибы, чай — звездоцвет, джем — кактус. Ключ «r:<расцветка>:<сорт>[:m]»; сорт — по цене сырья
 // относительно обычного (до ×1,4 — второй, до ×2 — первый, дороже — высший). Цена блюда растёт с сортом, как у выпечки.
@@ -1463,13 +1470,68 @@ export function rawKey(g: Strain) {
   const d = (g.myth ? g.dust / 3 : g.dust) / (RAW_REF[g.shape] || 8);
   return "r:" + g.color + ":" + (d <= 1.4 ? 2 : d <= 2 ? 1 : 0) + (g.myth ? ":m" : "");
 }
-function parseFlour(k: string) { const [, color, gr, m] = k.split(":"); return { color, grade: Math.max(0, Math.min(2, Number(gr) || 0)), myth: m === "m" }; }
+function parseFlour(k: string) {
+  const [, color, gr, modifier, mythPrice] = k.split(":");
+  const myth = modifier === "m", price = myth ? mythPrice : modifier;
+  return { color, grade: Math.max(0, Math.min(2, Number(gr) || 0)), myth, price: price?.startsWith("v") ? Number(price.slice(1)) : 0 };
+}
+function baseSort(sort: string) { return sort.replace(/:v\d+$/, ""); }
+function gradedDust(sort: string, prices: number[]) {
+  const { grade, myth, price } = parseFlour(sort);
+  return price || prices[grade] * (myth ? 3 : 1);
+}
+function pricedSort(sort: string, dust: number, prices: number[]) {
+  const base = baseSort(sort);
+  return dust === gradedDust(base, prices) ? base : base + ":v" + dust;
+}
+
+function blendGroup(item: string) {
+  return /^p:(flour@g|honey@h):[^:]+:[012](?::m)?(?::v\d+)?$/.test(item) ? baseSort(item) : "";
+}
+
+// A blended group uses at most two adjacent integer prices. The remainder gets
+// the higher price, so even a fractional average preserves every unit of dust.
+async function blendBarn(uid: number, items: string[]) {
+  const groups = new Set(items.map(blendGroup).filter(Boolean));
+  for (const group of groups) {
+    const prices = group.startsWith("p:flour@") ? FLOUR_PRICE : HONEY_PRICE;
+    const filter = "user = ? AND count > 0 AND strain >= ? AND strain < ? AND (strain = ? OR strain >= ?)";
+    const args = [uid, group, group + ":w", group, group + ":v"];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const rows = await q("SELECT strain, count FROM f_barn WHERE " + filter, args);
+      if (rows.length < 2) break;
+      const count = rows.reduce((sum, [, n]) => sum + Number(n), 0);
+      const total = rows.reduce((sum, [id, n]) => sum + BigInt(n) * BigInt(gradedDust(sortOf(id), prices)), 0n);
+      const low = Number(total / BigInt(count)), remainder = Number(total % BigInt(count));
+      const prefix = group.slice(0, group.indexOf("@") + 1);
+      const blend: [string, number][] = [[prefix + pricedSort(sortOf(group), low, prices), count - remainder]];
+      if (remainder) blend.push([prefix + pricedSort(sortOf(group), low + 1, prices), remainder]);
+      if (rows.length === blend.length && rows.every(([id, n]) => blend.some(([key, c]) => key === id && c === Number(n)))) break;
+      const [removed] = await DB.batch([
+        // Check the complete group inside the transaction before replacing it.
+        DB.prepare(`WITH matching AS MATERIALIZED (
+          SELECT strain FROM f_barn WHERE ${filter}
+          AND (SELECT COUNT(*) FROM f_barn WHERE ${filter}) = ?
+          AND NOT EXISTS (SELECT 1 FROM json_each(?) AS j
+            LEFT JOIN f_barn b ON b.user = ? AND b.strain = j.value ->> 0
+            WHERE b.count IS NOT (j.value ->> 1))
+        ) DELETE FROM f_barn WHERE user = ? AND strain IN (SELECT strain FROM matching) RETURNING 1`)
+          .bind(...args, ...args, rows.length, JSON.stringify(rows), uid, uid),
+        DB.prepare(`INSERT INTO f_barn (user, strain, count)
+          SELECT ?, value ->> 0, value ->> 1 FROM json_each(?) WHERE changes() > 0
+          ON CONFLICT(user, strain) DO UPDATE SET count = excluded.count`)
+          .bind(uid, JSON.stringify(blend)),
+      ]);
+      if (removed.results?.length) break;
+    }
+  }
+}
 // ---------- улей и мёд (его идея 2026-11-18) ----------
 // Пока улей построен, пчёлы собирают мёд с каждого созревшего растения: у грядки идёт оранжевый таймер — половина срока роста,
 // от 10 минут до 2 часов, отсчёт с минуты созревания. Растение простояло до конца таймера — в улье появляется баночка мёда;
 // собрали раньше — мёда нет. Мёд помнит расцветку растения и получает сорт по его цене («p:honey@h:<расцветка>:<сорт>[:m]»),
 // копится в улье и забирается в амбар, как мука с мельницы. В амбаре продаётся, идёт в печь и в лавку.
-const HONEY_MIN = 600, HONEY_MAX = 7200, HONEY_PRICE = [20, 8, 3];   // баланс (его решение 2026-11-18): мёд не дороже половины растения — ждать мёд выгодно отошедшему, а не сидящему
+const HONEY_MIN = 600, HONEY_MAX = 7200, HONEY_PRICE = [20, 8, 3];   // цены старых банок и минимумы сорта
 function honeyDust(id: any) { return recipeOf(String(id)) === "honey" ? honeyInfo(sortOf(String(id))).dust : 0; }
 // в лунный ливень пчёлы не летают (его решение 2026-11-19): таймер мёда стоит, пока идёт ливень, — конец сдвигается на время ливня
 function honeyEnd(start: number, dur: number) {
@@ -1483,11 +1545,15 @@ function honeyEnd(start: number, dur: number) {
   return t0 + left;
 }
 function honeyFor(s: Strain) { return Math.max(HONEY_MIN, Math.min(HONEY_MAX, Math.round(s.minutes * 30))); }
-function honeyKey(s: Strain) { const d = s.myth ? s.dust / 3 : s.dust; return "h:" + s.color + ":" + (d <= 10 ? 2 : d <= 40 ? 1 : 0) + (s.myth ? ":m" : ""); }
+function honeyKey(s: Strain) {
+  const d = s.myth ? s.dust / 3 : s.dust, grade = d <= 10 ? 2 : d <= 40 ? 1 : 0;
+  const sort = "h:" + s.color + ":" + grade + (s.myth ? ":m" : "");
+  return pricedSort(sort, Math.max(gradedDust(sort, HONEY_PRICE), Math.round(s.dust / 2)), HONEY_PRICE);
+}
 function honeyInfo(k: string) {
   if (!k.startsWith("h:")) return { name: "Мёд", dust: HONEY_PRICE[2] };
   const f = parseFlour(k), adj = f.myth ? MYTH_ADJ[0] : (ADJ[f.color] || ODD_ADJ)[0];
-  return { name: adj + " мёд", dust: HONEY_PRICE[f.grade] * (f.myth ? 3 : 1), sort: k, sort_name: GRADE_NAME[f.grade], color: f.color, grade: f.grade, ...(f.myth ? { myth: true } : {}) };
+  return { name: adj + " мёд", dust: gradedDust(k, HONEY_PRICE), sort: k, sort_name: GRADE_NAME[f.grade], color: f.color, grade: f.grade, ...(f.myth ? { myth: true } : {}) };
 }
 function ripeAt(p: any[], s: Strain, t: number, boost: [number, number][], fast: number) {   // когда растение созрело: рост во времени только растёт — делим пополам
   const need = s.minutes * 60 * (1 - (1 - ODD_NEAR) * fast);
@@ -1540,26 +1606,33 @@ async function honeyTick(uid: number, EVS: Record<number, any>) {
 export async function hiveCollect(u: any) {
   if (!(await q("SELECT 1 FROM f_builds WHERE user = ? AND kind = 'barn'", [u.id])).length) return { error: "Сначала нужен амбар: мёду негде лежать" };
   await honeyTick(u.id, await plotEvents(u.id));                       // досидевший мёд, который улей ещё не принял, — сначала в улей (жалоба 2026-11-18: «мёд готов, а там пусто»)
-  const got = await q("DELETE FROM f_hive WHERE user = ? AND count > 0 RETURNING item, count", [u.id]);
+  const [, taken] = await DB.batch([
+    DB.prepare(`INSERT INTO f_barn (user, strain, count)
+      SELECT user, item, count FROM f_hive WHERE user = ? AND count > 0
+      ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count`).bind(u.id),
+    DB.prepare("DELETE FROM f_hive WHERE user = ? AND count > 0 RETURNING item, count").bind(u.id),
+  ]);
+  const got = taken.results as { item: string; count: number }[];
   if (!got.length) return { error: "В улье пока нет мёда" };
-  await DB.batch(got.map(([id, n]) => DB.prepare("INSERT INTO f_barn (user, strain, count) VALUES (?, ?, ?) ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count").bind(u.id, String(id), Number(n))));
-  return { n: got.reduce((a, r) => a + Number(r[1]), 0), farm: await farmState(u) };
+  await blendBarn(u.id, got.map(({ item }) => item));
+  return { n: got.reduce((a, row) => a + row.count, 0), farm: await farmState(u) };
 }
 export function productInfo(id: string, ss: Record<string, Strain>) {
   if (recipeOf(id) === "honey") return honeyInfo(sortOf(id));
   const r = RECIPES[recipeOf(id)]; if (!r) return null;
   if (r.needs["p:honey"]) {                                              // медовые блюда — по мёду: цена растёт с сортом мёда, цвет глазури — его
     const k = sortOf(id); if (!k.startsWith("h:")) return { name: r.name, dust: r.dust };
-    const f = parseFlour(k), h = honeyInfo(k);
-    return { name: r.name, dust: Math.round((r.dust + r.needs["p:honey"] * (HONEY_PRICE[f.grade] - HONEY_PRICE[2])) * (f.myth ? 3 : 1)), sort: k,
+    const f = parseFlour(k), h = honeyInfo(k), exact = Number(k.match(/:d(\d+)$/)?.[1]);
+    return { name: r.name, dust: exact || (r.dust - r.needs["p:honey"] * HONEY_PRICE[2]) * (f.myth ? 3 : 1) + r.needs["p:honey"] * h.dust, sort: k,
              sort_name: h.name.toLowerCase() + ", " + GRADE_NAME[f.grade], color: f.color, grade: f.grade, ...(f.myth ? { myth: true } : {}) };
   }
   const sort = sortOf(id), nf = r.needs["p:flour"] || 0, isFlour = recipeOf(id) === "flour";
   if (isFlour || nf) {                                                   // мука и выпечка — по сорту муки
-    const f = sort.startsWith("g:") ? parseFlour(sort) : ss[sort] ? parseFlour(flourKey(ss[sort])) : null;
-    if (!f) return { name: r.name, dust: r.dust };
-    const fd = FLOUR_PRICE[f.grade], base = isFlour ? fd : r.dust + nf * (fd - BASE_FLOUR), dust = Math.round(base * (f.myth ? 3 : 1));
-    const adj = f.myth ? MYTH_ADJ[2] : (ADJ[f.color] || ODD_ADJ)[2], key = "g:" + f.color + ":" + f.grade + (f.myth ? ":m" : "");
+    const key = sort.startsWith("g:") ? sort : ss[sort] ? flourKey(ss[sort]) : "";
+    if (!key) return { name: r.name, dust: r.dust };
+    const f = parseFlour(key), fd = gradedDust(key, FLOUR_PRICE);
+    const dust = isFlour ? fd : Number(key.match(/:d(\d+)$/)?.[1]) || (r.dust - nf * BASE_FLOUR) * (f.myth ? 3 : 1) + nf * fd;
+    const adj = f.myth ? MYTH_ADJ[2] : (ADJ[f.color] || ODD_ADJ)[2];
     return { name: isFlour ? adj + " мука" : r.name, dust, sort: key, sort_name: isFlour ? GRADE_NAME[f.grade] : adj.toLowerCase() + " мука, " + GRADE_NAME[f.grade],
              color: f.color, grade: f.grade, ...(f.myth ? { myth: true } : {}) };
   }
@@ -1728,6 +1801,7 @@ export async function uncook(u: any, slot: string) {
   await DB.batch([
     ...took.map(([id, n]) => DB.prepare("INSERT INTO f_barn (user, strain, count) VALUES (?, ?, ?) ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count").bind(u.id, id, Number(n))),
     DB.prepare("DELETE FROM f_jobtake WHERE user = ? AND slot = ?").bind(u.id, slot)]);
+  await blendBarn(u.id, took.map(([id]) => String(id)));
   return { farm: await farmState(u) };
 }
 export async function build(u: any, kind: string) {
@@ -1767,32 +1841,42 @@ export async function cook(u: any, recipe: string, n: number, sort = "") {
     if (after < k && before >= k) return { error: "Колосья ещё сохнут после ливня — смолоть можно, когда просохнут" };
   }
   const plan: [string, number][] = [];
+  const flourDust = (id: string) => productInfo(id, ss)?.dust || BASE_FLOUR;
   // сорт: мельница мелет один сорт колосьев, печь берёт муку одного сорта; без сорта — как раньше (старая «p:flour»)
   const main = RAW_MAIN[recipe], hon = !!r.needs["p:honey"], sorted = hon || recipe === "flour" || !!r.needs["p:flour"] || !!main;
   // медовые блюда помнят мёд (его правка 2026-11-18: «глазурь такого цвета, какого мёд»): сорт блюда — мёд «h:…»; мука в них — любая, самая дешёвая
-  if (hon && !(sort && sort.startsWith("h:"))) {
-    const by: Record<string, number> = {};
-    for (const [id, c] of barn) if (recipeOf(String(id)) === "honey" && sortOf(String(id)).startsWith("h:")) by[sortOf(String(id))] = (by[sortOf(String(id))] || 0) + Number(c);
-    sort = Object.keys(by).filter((x) => by[x] >= r.needs["p:honey"] * k).sort((a, c) => honeyInfo(a).dust - honeyInfo(c).dust)[0] || "";
+  const ingredient = hon ? "honey" : !main && recipe !== "flour" && r.needs["p:flour"] ? "flour" : "";
+  const ingredientDust = hon ? honeyDust : flourDust;
+  if (ingredient && !sort) {
+    const groups = new Map<string, { count: number; total: number }>();
+    for (const [id, n] of barn) {
+      if (recipeOf(id) !== ingredient || (hon && !sortOf(id).startsWith("h:"))) continue;
+      const key = baseSort(sortOf(id)), group = groups.get(key) || { count: 0, total: 0 };
+      group.count += Number(n);
+      group.total += Number(n) * ingredientDust(id);
+      groups.set(key, group);
+    }
+    sort = [...groups].filter(([, v]) => v.count >= r.needs["p:" + ingredient] * k)
+      .sort(([, a], [, b]) => a.total / a.count - b.total / b.count)[0]?.[0] || "";
   }
+  if (ingredient) sort = baseSort(sort);
   if (main && !(sort && sort.startsWith("r:"))) {           // суп, похлёбка, чай, джем: сорт главного сырья; не выбран — самый дешёвый, которого хватает
     const by: Record<string, number> = {}, price: Record<string, number> = {};
     for (const [id, c] of barn) { const g = ss[id]; if (g?.shape !== main) continue; const key = rawKey(g); by[key] = (by[key] || 0) + Number(c); price[key] = Math.min(price[key] ?? g.dust, g.dust); }
     const opts = Object.keys(by).filter((x) => by[x] >= r.needs[main] * k).sort((a, c) => price[a] - price[c]);
     sort = opts[0] || "";
   }
-  if (sorted && !main && !hon && !sort) {                          // не выбран — берём тот, которого хватает и который дешевле
-    const want = recipe === "flour" ? k : r.needs["p:flour"] * k;
-    const opts = barn.filter(([id, c]) => Number(c) >= want && (recipe === "flour" ? ss[id]?.shape === "grain" : String(id).startsWith("p:flour")))
-      .sort((a, c) => (ss[a[0]]?.dust || 0) - (ss[c[0]]?.dust || 0));
-    if (opts.length) sort = recipe === "flour" ? String(opts[0][0]) : sortOf(String(opts[0][0]));
+  if (recipe === "flour" && !sort) {                          // не выбран — берём тот, которого хватает и который дешевле
+    const opts = barn.filter(([id, c]) => Number(c) >= k && ss[id]?.shape === "grain")
+      .sort((a, c) => ss[a[0]].dust - ss[c[0]].dust);
+    if (opts.length) sort = String(opts[0][0]);
   }
   for (const [need, per] of Object.entries(r.needs)) {
     let left = per * k;
-    const flourId = sort ? "p:flour@" + sort : "p:flour";
-    const fit = barn.filter(([id]) => need === "p:flour" ? (hon ? recipeOf(String(id)) === "flour" : id === flourId) : need === "p:honey" ? recipeOf(String(id)) === "honey" && sortOf(String(id)) === sort : need.startsWith("p:") ? id === need
+    const fit = barn.filter(([id]) => need === "p:flour" ? (recipeOf(id) === "flour" && (hon || baseSort(sortOf(id)) === sort)) : need === "p:honey" ? recipeOf(id) === "honey" && baseSort(sortOf(id)) === sort : need.startsWith("p:") ? id === need
       : recipe === "flour" && sort ? id === sort : need === main ? !!ss[id] && ss[id].shape === need && rawKey(ss[id]) === sort : ss[id] && ss[id].shape === need)
-      .sort((a, c) => (!sorted ? (ss[c[0]]?.myth ? 1 : 0) - (ss[a[0]]?.myth ? 1 : 0) : 0) || (ss[a[0]]?.dust || honeyDust(a[0])) - (ss[c[0]]?.dust || honeyDust(c[0])));   // мифическое — в дело первым; мёд — самый дешёвый
+      .sort((a, c) => need === "p:flour" ? flourDust(a[0]) - flourDust(c[0])
+        : (!sorted ? (ss[c[0]]?.myth ? 1 : 0) - (ss[a[0]]?.myth ? 1 : 0) : 0) || (ss[a[0]]?.dust || honeyDust(a[0])) - (ss[c[0]]?.dust || honeyDust(c[0])));   // мифическое — в дело первым; мёд — самый дешёвый
     for (const [id, have] of fit) { const take = Math.min(left, Number(have)); if (take > 0) { plan.push([id, take]); left -= take; } }
     if (left > 0) return { error: "Не хватает продуктов в амбаре" };
   }
@@ -1802,7 +1886,14 @@ export async function cook(u: any, recipe: string, n: number, sort = "") {
     else { for (const [id2, t2] of done) await q("UPDATE f_barn SET count = count + ? WHERE user = ? AND strain = ?", [t2, u.id, id2]); return { error: "Не хватает продуктов в амбаре" }; }
   }
   const t = now();
-  if (!(await q("INSERT OR IGNORE INTO f_jobs (user, kind, recipe, n, started, ready) VALUES (?, ?, ?, ?, ?, ?) RETURNING 1", [u.id, slot, sorted && sort ? recipe + "@" + (recipe === "flour" && ss[sort] ? flourKey(ss[sort]) : sort) : !sorted && plan.some(([id]) => ss[id]?.myth) ? recipe + "@" + plan.find(([id]) => ss[id]?.myth)![0] : recipe, k, t, t + r.min * 60 * k])).length) {
+  let outputSort = recipe === "flour" && ss[sort] ? flourKey(ss[sort]) : sort;
+  if (ingredient && sort) {
+    const total = plan.reduce((sum, [id, n]) => recipeOf(id) === ingredient ? sum + ingredientDust(id) * n : sum, 0);
+    const count = r.needs["p:" + ingredient], baseline = hon ? HONEY_PRICE[2] : BASE_FLOUR;
+    const dust = (r.dust - count * baseline) * (parseFlour(sort).myth ? 3 : 1) + Math.round(total / k);
+    if (dust !== productInfo("p:" + recipe + "@" + sort, ss)?.dust) outputSort += ":d" + dust;
+  }
+  if (!(await q("INSERT OR IGNORE INTO f_jobs (user, kind, recipe, n, started, ready) VALUES (?, ?, ?, ?, ?, ?) RETURNING 1", [u.id, slot, sorted && sort ? recipe + "@" + outputSort : !sorted && plan.some(([id]) => ss[id]?.myth) ? recipe + "@" + plan.find(([id]) => ss[id]?.myth)![0] : recipe, k, t, t + r.min * 60 * k])).length) {
     for (const [id2, t2] of done) await q("UPDATE f_barn SET count = count + ? WHERE user = ? AND strain = ?", [t2, u.id, id2]);
     return { error: b.name + " занята" };
   }
@@ -1999,12 +2090,17 @@ export async function collect(u: any, kind: string) {
   const [j] = await q("SELECT recipe, n, ready FROM f_jobs WHERE user = ? AND kind = ?", [u.id, kind]);
   if (!j) return { error: "Нечего забирать" };
   if (Number(j[2]) > now()) return { error: "Ещё не готово" };
-  if (!(await q("DELETE FROM f_jobs WHERE user = ? AND kind = ? RETURNING 1", [u.id, kind])).length) return { error: "Уже забрано" };
-  await q("DELETE FROM f_jobtake WHERE user = ? AND slot = ?", [u.id, kind]);
   const r = RECIPES[recipeOf(String(j[0]))], n = Number(j[1]), pts = (r?.points || 0) * n;
-  const writes = [DB.prepare(`INSERT INTO f_barn (user, strain, count) VALUES (?, ?, ?) ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count`).bind(u.id, "p:" + j[0], n)];
-  if (pts) writes.push(DB.prepare("INSERT INTO g_events (user, name, delta, reason, at) VALUES (?, ?, ?, ?, ?)").bind(u.id, nameOf(u), pts, "Лунная ферма", now()));
-  await DB.batch(writes);
+  const writes = [
+    DB.prepare("DELETE FROM f_jobs WHERE user = ? AND kind = ? AND recipe = ? AND n = ? AND ready = ? RETURNING 1").bind(u.id, kind, j[0], n, j[2]),
+    DB.prepare(`INSERT INTO f_barn (user, strain, count) SELECT ?, ?, ? WHERE changes() = 1
+      ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count`).bind(u.id, "p:" + j[0], n),
+  ];
+  if (pts) writes.push(DB.prepare("INSERT INTO g_events (user, name, delta, reason, at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1").bind(u.id, nameOf(u), pts, "Лунная ферма", now()));
+  writes.push(DB.prepare("DELETE FROM f_jobtake WHERE user = ? AND slot = ? AND changes() = 1").bind(u.id, kind));
+  const [claimed] = await DB.batch(writes);
+  if (!claimed.results?.length) return { error: "Уже забрано" };
+  await blendBarn(u.id, ["p:" + j[0]]);
   return { recipe: j[0], n, points: pts, farm: await farmState(u) };
 }
 
@@ -2236,20 +2332,38 @@ async function itemInfo(ids: string[]) {         // сорт или продук
   for (const id of ids) out[id] = id.startsWith("p:") ? pr.products[id] : ss[id];
   return { info: out, strains: { ...ss, ...pr.sorts }, products: pr.products };
 }
-export async function listItem(u: any, item: string, delta: number) {
-  await ensureFarm(u);
+export async function listItem(u: any, item: string, delta: number, selected?: unknown) {
   const d = Math.max(-1000, Math.min(1000, Math.round(delta) || 0));
-  if (!item || !d) return { farm: await farmState(u) };
-  if (d > 0) {                                           // из амбара на прилавок
-    if (!(await q("UPDATE f_barn SET count = count - ? WHERE user = ? AND strain = ? AND count >= ? RETURNING 1", [d, u.id, item, d])).length)
-      return { error: "В амбаре столько нет" };
-    await q("INSERT INTO f_stall (user, item, listed) VALUES (?, ?, ?) ON CONFLICT(user, item) DO UPDATE SET listed = listed + excluded.listed", [u.id, item, d]);
-    await logFeed("list", u.id, null, item, d);
-  } else {                                               // с прилавка обратно в амбар
+  await ensureFarm(u);
+  if (selected !== undefined || (item && d > 0)) {
+    const list = selected === undefined ? [{ strain: item, n: d }] : selected;
+    if (!Array.isArray(list) || !list.length ||
+      list.some((x) => typeof x?.strain !== "string" || !x.strain || x.strain.length > 80 ||
+        !Number.isSafeInteger(x.n) || x.n < 1) ||
+      new Set(list.map((x) => x.strain)).size !== list.length) return { error: "Некорректный выбор для лавки" };
+    const selection = JSON.stringify(list);
+    const [moved] = await DB.batch([
+      DB.prepare(`WITH wanted AS MATERIALIZED (
+        SELECT value ->> 'strain' AS item, value ->> 'n' AS n FROM json_each(?)
+      ), available AS MATERIALIZED (
+        SELECT COUNT(*) AS n FROM wanted JOIN f_barn b
+        ON b.user = ? AND b.strain = wanted.item AND b.count >= wanted.n
+      ) UPDATE f_barn SET count = count - wanted.n FROM wanted
+      WHERE user = ? AND strain = wanted.item AND (SELECT n FROM available) = ? RETURNING strain`)
+        .bind(selection, u.id, u.id, list.length),
+      DB.prepare(`INSERT INTO f_stall (user, item, listed)
+        SELECT ?, value ->> 'strain', value ->> 'n' FROM json_each(?) WHERE changes() = ?
+        ON CONFLICT(user, item) DO UPDATE SET listed = listed + excluded.listed`)
+        .bind(u.id, selection, list.length),
+    ]);
+    if (!moved.results?.length) return { error: "В амбаре столько нет" };
+    for (const entry of list) await logFeed("list", u.id, null, entry.strain, entry.n);
+  } else if (item && d < 0) {                                               // с прилавка обратно в амбар
     const k = -d;
     if (!(await q("UPDATE f_stall SET listed = listed - ? WHERE user = ? AND item = ? AND listed >= ? RETURNING 1", [k, u.id, item, k])).length)
       return { error: "На прилавке столько нет" };
     await q("INSERT INTO f_barn (user, strain, count) VALUES (?, ?, ?) ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count", [u.id, item, k]);
+    await blendBarn(u.id, [item]);
   }
   return { farm: await farmState(u) };
 }
@@ -2272,8 +2386,9 @@ async function buyItem(u: any, seller: number, pub: string, item: string, myName
     DB.prepare("INSERT INTO f_barn (user, strain, count) VALUES (?, ?, 1) ON CONFLICT(user, strain) DO UPDATE SET count = count + 1").bind(u.id, item),
     DB.prepare("INSERT INTO f_sales (seller, buyer_name, strain, price, at) VALUES (?, ?, ?, ?, ?)").bind(seller, myName, item, price, now()),
   ]);
+  await blendBarn(u.id, [item]);
   await logFeed("buy", u.id, seller, item);
-  if (item.includes("@") && !/@[gr]:/.test(item)) NORM_MEM.delete(u.id);   // купил товар старого формата — разложить сразу, не ждать полчаса
+  if (item.includes("@") && !/@[grh]:/.test(item)) NORM_MEM.delete(u.id);   // купил товар старого формата — разложить сразу, не ждать полчаса
   return { ok: true, price, remaining: Number(sale[0]), ...(await visit(u, pub)), farm: await farmState(u) };
 }
 

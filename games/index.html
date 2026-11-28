@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611290027";
+    var BUILD = "202611290118";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -4819,7 +4819,11 @@
   // прозрачные кнопки поверх грядок (и колодца) + подписи на дорожке под ними
   // таймер мёда заводит сервер при обновлении фермы; до ответа страница заводит его сама — по тем же правилам (жалоба 2026-11-19:
   // колосья созрели, а пчёлы не летят и полоски нет, пока ферма не обновится)
-  function honeyKeyOf(g) { var d = g.myth ? g.dust / 3 : g.dust; return "h:" + g.color + ":" + (d <= 10 ? 2 : d <= 40 ? 1 : 0) + (g.myth ? ":m" : ""); }
+  function honeyKeyOf(g) {
+    var d = g.myth ? g.dust / 3 : g.dust, grade = d <= 10 ? 2 : d <= 40 ? 1 : 0;
+    var base = HONEY_PRICE[grade] * (g.myth ? 3 : 1), dust = Math.round(g.dust / 2);
+    return "h:" + g.color + ":" + grade + (g.myth ? ":m" : "") + (dust > base ? ":v" + dust : "");
+  }
   function honeyEndOf(start, dur) { var t0 = start, left = dur; showers().slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (iv) {
       if (iv[1] <= t0 || iv[0] >= t0 + left) return; if (iv[0] > t0) left -= iv[0] - t0; t0 = Math.max(t0, iv[1]); }); return t0 + left; }
   function honeyGuess(pl, now, ss, dryLim) {
@@ -5525,7 +5529,19 @@
     return b;
   }
   function barnOf(id) { var r = null; (F.state.barn || []).forEach(function (it) { if (it.strain === id) r = it; }); return r; }
-  function barnAdd(id, n) { F.state.barn = F.state.barn || []; var it = barnOf(id); if (it) it.count += n; else F.state.barn.push({ strain: id, count: n }); }
+  function barnAdd(id, n) {
+    var s = F.state; s.barn = s.barn || [];
+    var it = barnOf(id); if (it) it.count += n; else s.barn.push({ strain: id, count: n });
+    if (!/^p:(flour@g|honey@h):/.test(id)) return;
+    var group = blendGroup(id), lots = s.barn.filter(function (x) { return x.count > 0 && blendGroup(x.strain) === group; });
+    if (lots.length < 2) return;
+    var count = lots.reduce(function (sum, x) { return sum + x.count; }, 0);
+    var total = lots.reduce(function (sum, x) { return sum + BigInt(x.count) * BigInt(itemOf(x.strain).dust); }, 0n);
+    var low = Number(total / BigInt(count)), remainder = Number(total % BigInt(count)), base = itemOf(group).dust;
+    s.barn = s.barn.filter(function (x) { return blendGroup(x.strain) !== group; });
+    s.barn.push({ strain: low === base ? group : group + ":v" + low, count: count - remainder });
+    if (remainder) s.barn.push({ strain: low + 1 === base ? group : group + ":v" + (low + 1), count: remainder });
+  }
   function toDust(items, redraw, exact) {
     if (F.barnSelling) return;
     F.barnSelling = true;
@@ -5539,21 +5555,26 @@
   // мука помнит сорт колосьев, выпечка — сорт муки: «p:bread@<сорт>» (цена и цвет — от сорта, как на сервере)
   function recKey(id) { var r = id.indexOf("p:") === 0 ? id.slice(2) : id, i = r.indexOf("@"); return i < 0 ? r : r.slice(0, i); }
   function sortKey(id) { var i = id.indexOf("@"); return i < 0 ? "" : id.slice(i + 1); }
+  function baseSort(sort) { return sort.replace(/:v\d+$/, ""); }
+  function blendGroup(id) { return /^p:(flour@g|honey@h):[^:]+:[012](?::m)?(?::v\d+)?$/.test(id) ? baseSort(id) : id; }
+  function productPrice(key, marker) { var match = key.match(marker === "d" ? /:d(\d+)$/ : /:v(\d+)$/); return match ? Number(match[1]) : 0; }
   function itemOf(id) {
     var s = F.state, ex = F.ext || { strains: {}, products: {} };
     if (id.indexOf("p:") !== 0) return s.strains[id] || ex.strains[id];
     var known = (s.products || {})[id] || ex.products[id]; if (known) return known;
     if (id === "p:eye") return { name: "Странный глаз", dust: 60 };            // только что собран, сервер ещё не прислал
-    if (recKey(id) === "honey") { var hk = sortKey(id).split(":"), hg = Math.max(0, Math.min(2, +hk[2] || 0)), hm = hk[3] === "m";   // мёд — как на сервере
-      return { name: (hm ? "Мифический" : HONEY_ADJ[hk[1]] || "Странный") + " мёд", dust: [20, 8, 3][hg] * (hm ? 3 : 1), sort: sortKey(id), sort_name: GRADE_NAMES[hg], color: hk[1], grade: hg, myth: hm }; }
+    if (recKey(id) === "honey") { if (!sortKey(id)) return { name: "Мёд", dust: HONEY_PRICE[2] }; var hk = sortKey(id).split(":"), hg = Math.max(0, Math.min(2, +hk[2] || 0)), hm = hk[3] === "m";   // мёд — как на сервере
+      return { name: (hm ? "Мифический" : HONEY_ADJ[hk[1]] || "Странный") + " мёд", dust: productPrice(sortKey(id), "v") || HONEY_PRICE[hg] * (hm ? 3 : 1), sort: sortKey(id), sort_name: GRADE_NAMES[hg], color: hk[1], grade: hg, myth: hm }; }
     var r = (s.recipes || {})[recKey(id)], g = s.strains[sortKey(id)] || ex.strains[sortKey(id)]; if (!r) return null;
     if (r.needs["p:honey"]) { var hs = sortKey(id); if (hs.indexOf("h:") !== 0) return { name: r.name, dust: r.dust };   // медовое блюдо — по мёду (как на сервере)
-      var hi = itemOf("p:honey@" + hs); return { name: r.name, dust: Math.round((r.dust + r.needs["p:honey"] * ([20, 8, 3][hi.grade] - 3)) * (hi.myth ? 3 : 1)), sort: hs,
+      var hi = itemOf("p:honey@" + hs); return { name: r.name, dust: productPrice(hs, "d") || (r.dust - r.needs["p:honey"] * HONEY_PRICE[2]) * (hi.myth ? 3 : 1) + r.needs["p:honey"] * hi.dust, sort: hs,
         sort_name: hi.name.toLowerCase() + ", " + GRADE_NAMES[hi.grade], color: hi.color, grade: hi.grade, myth: hi.myth }; }
     var fk = sortKey(id); if (fk.indexOf("g:") !== 0 && g && g.shape === "grain" && (recKey(id) === "flour" || r.needs["p:flour"])) fk = flourKey(g);
     if (fk.indexOf("g:") === 0) {                                                  // сорт муки (как на сервере): расцветка + сорт по цене колосьев
-      var fp = fk.split(":"), gr = Math.max(0, Math.min(2, +fp[2] || 0)), my = fp[3] === "m", adj = my ? "Мифическая" : (FLOUR_ADJ[fp[1]] || ""), fd = [15, 11, 7][gr], nf2 = r.needs["p:flour"] || 0;
-      var dd = Math.round((recKey(id) === "flour" ? fd : r.dust + nf2 * (fd - 7)) * (my ? 3 : 1));
+      var fp = fk.split(":"), gr = Math.max(0, Math.min(2, +fp[2] || 0)), my = fp[3] === "m", adj = my ? "Мифическая" : (FLOUR_ADJ[fp[1]] || "");
+      var fd = productPrice(fk, "v") || FLOUR_PRICE[gr] * (my ? 3 : 1);
+      var nf2 = r.needs["p:flour"] || 0;
+      var dd = recKey(id) === "flour" ? fd : productPrice(fk, "d") || (r.dust - nf2 * 7) * (my ? 3 : 1) + nf2 * fd;
       return recKey(id) === "flour" ? { name: adj + " мука", dust: dd, sort: fk, sort_name: GRADE_NAMES[gr], color: fp[1], grade: gr, myth: my }
                                     : { name: r.name, dust: dd, sort: fk, sort_name: adj.toLowerCase() + " мука, " + GRADE_NAMES[gr], color: fp[1], grade: gr, myth: my };
     }
@@ -5579,7 +5600,12 @@
     return Math.max(0, Math.min(1, el0 / h.dur));
   }
   function hiveAdd(id, n) { var s = F.state; s.hive = s.hive || []; var it = null; s.hive.forEach(function (h) { if (h.item === id) it = h; }); if (it) it.count += n; else s.hive.push({ item: id, count: n }); }
-  function flourKey(g) { var d = g.myth ? g.dust / 3 : g.dust; return "g:" + g.color + ":" + (d <= 7 ? 2 : d <= 10 ? 1 : 0) + (g.myth ? ":m" : ""); }   // как на сервере
+  var FLOUR_PRICE = [15, 11, 7], HONEY_PRICE = [20, 8, 3];
+  function flourKey(g) {                                                          // как на сервере
+    var grainDust = g.myth ? g.dust / 3 : g.dust, grade = grainDust <= 7 ? 2 : grainDust <= 10 ? 1 : 0;
+    var dust = Math.round(grainDust + Math.max(2, grainDust * .2));
+    return "g:" + g.color + ":" + grade + (g.myth ? ":m" : "") + (dust > FLOUR_PRICE[grade] ? ":v" + dust * (g.myth ? 3 : 1) : "");
+  }
   var RAW_MAIN = { soup: "moss", stew: "mushroom", tea: "flower", jam: "cactus" }, RAW_REF = { moss: 4, mushroom: 8, flower: 8, cactus: 8 };   // как на сервере
   function rawKey(g) { var d = (g.myth ? g.dust / 3 : g.dust) / (RAW_REF[g.shape] || 8); return "r:" + g.color + ":" + (d <= 1.4 ? 2 : d <= 2 ? 1 : 0) + (g.myth ? ":m" : ""); }
   // сытость блюда (его просьба 2026-11-20): у блюд из печи она равна очкам рецепта; у урожая и прочего — 0
@@ -6998,23 +7024,41 @@
           dialog.appendChild(buttons);
         });
       }
+      var listing = false;
+      function portions(slot, n) {
+        var items = [];
+        slot.lots.forEach(function (lot) {
+          var take = Math.min(n, lot.count);
+          if (take > 0) { items.push({ strain: lot.strain, n: take }); n -= take; }
+        });
+        return items;
+      }
+      function dustOf(items) { return items.reduce(function (sum, x) { return sum + x.n * itemOf(x.strain).dust; }, 0); }
       var drawBarn = function () {
-        var barn = barnItems(), bgrid = el("div", "invgrid"), allItems = [], total = 0;
+        var slots = new Map();
+        barnItems().forEach(function (it) {
+          var id = blendGroup(it.strain);
+          if (!slots.has(id)) slots.set(id, { strain: id, count: 0, lots: [] });
+          var slot = slots.get(id); slot.count += it.count; slot.lots.push(it);
+        });
+        var barn = Array.from(slots.values()), bgrid = el("div", "invgrid"), allItems = [], total = 0;
         barnBox.innerHTML = ""; footInfo.innerHTML = "";
         // выделять одну ячейку или несколько — переключатель над ячейками (его просьба 2026-11-17: постоянное выделение нескольких не всегда удобно);
         // выбор запоминается на устройстве, по умолчанию — одна
         if (F.barnMulti == null) { try { F.barnMulti = localStorage.getItem("farm-barn-multi") === "1"; } catch (e) { F.barnMulti = false; } }
         var BARN_MULTI = F.barnMulti;
         var selSet = F.barnSet = F.barnSet || {};                 // можно выделить несколько ячеек и разом распылить или выставить в лавку (его просьба 2026-11-15)
-        Object.keys(selSet).forEach(function (id) { var bo = barnOf(id); if (!bo || bo.count <= 0) delete selSet[id]; });
+        Object.keys(selSet).forEach(function (id) { if (!slots.has(id)) delete selSet[id]; });
         barn.forEach(function (it) {
-          var st = itemOf(it.strain), b = el("button", "slot" + (selSet[it.strain] ? " on" : "")); b.type = "button"; b.setAttribute("aria-label", st.name);
+          it.lots.sort(function (a, b) { return itemOf(a.strain).dust - itemOf(b.strain).dust; });
+          var st = itemOf(it.lots[0].strain), b = el("button", "slot" + (selSet[it.strain] ? " on" : "")); b.type = "button"; b.setAttribute("aria-label", st.name);
           if (!gemOf(it.strain) && it.strain !== "p:eye") {
-            allItems.push({ strain: it.strain, n: it.count });
-            total += it.count * st.dust;
+            var items = portions(it, it.count);
+            allItems = allItems.concat(items);
+            total += dustOf(items);
           }
           var cv = el("canvas", "pix"), product = it.strain.startsWith("p:");
-          itemIcon(cv, it.strain, it.strain === "p:eye" || (!product && st.color === "anomaly"));
+          itemIcon(cv, it.lots[0].strain, it.strain === "p:eye" || (!product && st.color === "anomaly"));
           fitIcon(cv, product ? 84 : 70); b.appendChild(cv); b.appendChild(el("span", "n", it.count));
           if (wetOf(it.strain) > 0) {                                      // мокрые колосья: ячейка залита синим, уровень опускается по мере высыхания (его просьба 2026-11-19)
             var wl = wetLeft(it.strain), wf = el("i", "wetfill"); wf.style.setProperty("--h", Math.min(100, wl / 36).toFixed(1) + "%"); wf.style.animationDuration = Math.max(1, wl) + "s"; b.insertBefore(wf, b.firstChild);
@@ -7040,36 +7084,38 @@
           barnBox.appendChild(mode);
         }
         barnBox.appendChild(bgrid);
-        if (F.barnSelling) { footInfo.appendChild(el("div", "sub", "Распыление…")); return; }
+        if (F.barnSelling || listing) { footInfo.appendChild(el("div", "sub", listing ? "Выставляем в лавку…" : "Распыление…")); return; }
         if (!barn.length) { footInfo.appendChild(el("div", "sub", "Пока пусто. Сюда попадает всё, что ты собираешь с грядок.")); return; }
-        var picked = Object.keys(selSet).map(barnOf), acts = el("div", "invacts");
-        var toStall = function (list) {                             // сразу: из амбара на прилавок; сервер подтвердит
-          haptic("success"); var n = 0;
-          list.forEach(function (x) { var id = x.strain, k2 = x.count, bo = barnOf(id); if (k2 <= 0 || !bo) return; k2 = Math.min(k2, bo.count); n += k2; bo.count -= k2;
-            var sx = stallOf(id); if (sx) sx.listed += k2; else (F.state.stall = F.state.stall || []).push({ item: id, listed: k2 });
-            farmCall("/api/farm/stall", { item: id, delta: k2 }).catch(function () {}); });
-          renderFarm(); drawBarn(); toast("Выставлено в лавку: " + n + " " + plural(n, "штука", "штуки", "штук"));
+        var picked = Object.keys(selSet).map(function (id) { return slots.get(id); }), acts = el("div", "invacts");
+        var toStall = function (items) {
+          if (listing) return;
+          listing = true; drawBarn();
+          farmCall("/api/farm/stall", { items: items }).then(function (r) {
+            if (r.error) return;
+            haptic("success");
+            toast("Выставлено в лавку: " + items.reduce(function (sum, item) { return sum + item.n; }, 0));
+          }).catch(function () {}).finally(function () { listing = false; drawBarn(); });
         };
         if (picked.length === 1) {
-          var sel = picked[0], st = itemOf(sel.strain);
-          footInfo.appendChild(el("div", "sub", itemName(sel.strain) + ": в амбаре " + sel.count + ", одна штука — ✦ " + formatGameNumber(st.dust) + " пыли." + (satOfItem(sel.strain) ? " Сытость " + satOfItem(sel.strain) + "." : "") + (BARN_MULTI ? " Можно выделить ещё ячейки." : "")));
-          if (recKey(sel.strain) === "brew") footInfo.appendChild(el("div", "sub", BREW_SAYS));   // у странной похлёбки — её свойство
-          var wn = wetOf(sel.strain); if (wn > 0) footInfo.appendChild(el("div", "sub", "Мокрые после ливня: " + wn + " " + plural(wn, "сноп", "снопа", "снопов") + ". Смолоть их можно, когда просохнут, — через " + fmtLeft(wetLeft(sel.strain)) + ". Продать можно и мокрыми."));
-          var bsel = sel;
-          qtyBox(footInfo, { key: "barn:" + bsel.strain, max: function () { return (barnOf(bsel.strain) || { count: 0 }).count; },
-            acts: [{ t: function (n) { return "В пыль " + n + " · ✦ " + formatGameNumber(st.dust * n); }, run: function (n) {
-              var items = [{ strain: bsel.strain, n: n }];
-              if (n === (barnOf(bsel.strain) || {}).count) confirmDust(items, st.dust * n);
-              else toDust(items, drawBarn);
+          var sel = picked[0], first = sel.lots[0].strain, price = dustOf(portions(sel, sel.count)) / sel.count;
+          var shown = Number.isInteger(price) ? formatGameNumber(price) : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(price);
+          var unit = Number.isInteger(price) ? "одна штука — ✦ " : "в среднем за штуку — ✦ ";
+          footInfo.appendChild(el("div", "sub", itemName(first) + ": в амбаре " + sel.count + ", " + unit + shown + " пыли." + (satOfItem(first) ? " Сытость " + satOfItem(first) + "." : "") + (BARN_MULTI ? " Можно выделить ещё ячейки." : "")));
+          if (recKey(first) === "brew") footInfo.appendChild(el("div", "sub", BREW_SAYS));
+          var wn = wetOf(first); if (wn > 0) footInfo.appendChild(el("div", "sub", "Мокрые после ливня: " + wn + " " + plural(wn, "сноп", "снопа", "снопов") + ". Смолоть их можно, когда просохнут, — через " + fmtLeft(wetLeft(first)) + ". Продать можно и мокрыми."));
+          qtyBox(footInfo, { key: "barn:" + sel.strain, max: function () { return sel.count; },
+            acts: [{ t: function (n) { return "В пыль " + n + " · ✦ " + formatGameNumber(dustOf(portions(sel, n))); }, run: function (n) {
+              var items = portions(sel, n);
+              if (n === sel.count) confirmDust(items, dustOf(items));
+              else toDust(items, drawBarn, true);
             } },
-                   { t: function (n) { return "В лавку " + n; }, cls: "sell", run: function (n) { toStall([{ strain: bsel.strain, count: n }]); } }] });
+                   { t: function (n) { return "В лавку " + n; }, cls: "sell", run: function (n) { toStall(portions(sel, n)); } }] });
         } else if (picked.length > 1) {
-          var cnt = 0, sum = 0; picked.forEach(function (x) { cnt += x.count; sum += x.count * itemOf(x.strain).dust; });
+          var selected = picked.flatMap(function (x) { return portions(x, x.count); });
+          var cnt = selected.reduce(function (sum, item) { return sum + item.n; }, 0), sum = dustOf(selected);
           footInfo.appendChild(el("div", "sub", "Выделено ячеек: " + picked.length + " — " + cnt + " " + plural(cnt, "штука", "штуки", "штук") + ", в пыль это ✦ " + formatGameNumber(sum) + "."));
-          acts.appendChild(btn("В пыль · ✦ " + formatGameNumber(sum), "", function () {
-            confirmDust(picked.map(function (x) { return { strain: x.strain, n: x.count }; }), sum);
-          }));
-          acts.appendChild(btn("В лавку", "sell", function () { toStall(picked); }));
+          acts.appendChild(btn("В пыль · ✦ " + formatGameNumber(sum), "", function () { confirmDust(selected, sum); }));
+          acts.appendChild(btn("В лавку", "sell", function () { toStall(selected); }));
           acts.appendChild(btn("Отменить", "ghost", function () { F.barnSet = {}; drawBarn(); }));
         } else {
           footInfo.appendChild(el("div", "sub", "Нажми на ячейку, чтобы превратить урожай в звёздную пыль или выставить в лавку." + (BARN_MULTI ? " Можно выделить несколько." : "")));
@@ -7090,8 +7136,8 @@
   function fitsNeed(id, need, recipe, sort) {
     var s = F.state;
     var hon = s.recipes && s.recipes[recipe] && s.recipes[recipe].needs["p:honey"];
-    if (need === "p:flour") return hon ? recKey(id) === "flour" : id === (sort ? "p:flour@" + sort : "p:flour");   // в медовых блюдах мука любая
-    if (need === "p:honey") return recKey(id) === "honey" && (!sort || sortKey(id) === sort);   // медовое блюдо помнит мёд (как на сервере)
+    if (need === "p:flour") return recKey(id) === "flour" && (hon || baseSort(sortKey(id)) === sort);   // в медовых блюдах мука любая
+    if (need === "p:honey") return recKey(id) === "honey" && (!sort || baseSort(sortKey(id)) === sort);   // медовое блюдо помнит мёд (как на сервере)
     if (need.indexOf("p:") === 0) return id === need;
     if (recipe === "flour" && sort) return id === sort;
     if (RAW_MAIN[recipe] === need && sort) return !!(s.strains[id] && s.strains[id].shape === need && rawKey(s.strains[id]) === sort);
@@ -7104,11 +7150,11 @@
   function haveFor(need, recipe, sort) {
     var n = 0; (F.state.barn || []).forEach(function (it) { if (it.count > 0 && fitsNeed(it.strain, need, recipe, sort)) n += dryCount(it, recipe); }); return n;
   }
-  function takeFor(need, recipe, sort, n) {                     // сразу убрать из амбара то, что ушло в печь (сервер подтвердит)
+  function takeFor(need, recipe, sort, n, preview) {                     // сразу убрать из амбара то, что ушло в печь (сервер подтвердит)
     var s = F.state, fit = (s.barn || []).filter(function (it) { return it.count > 0 && fitsNeed(it.strain, need, recipe, sort); })
       .sort(function (a, b) { return ((itemOf(a.strain) || {}).dust || 0) - ((itemOf(b.strain) || {}).dust || 0); });
     var took = [];
-    fit.forEach(function (it) { var t = Math.min(n, dryCount(it, recipe)); if (t > 0) { it.count -= t; n -= t; took.push([it.strain, t]); } });
+    fit.forEach(function (it) { var t = Math.min(n, dryCount(it, recipe)); if (t > 0) { if (!preview) it.count -= t; n -= t; took.push([it.strain, t]); } });
     return took;
   }
   // ---------- магазин: доска заказов на блюда ----------
@@ -7197,6 +7243,14 @@
       var acts = el("div", "salebtns"); acts.appendChild(btn("Готово", "", close)); sh.appendChild(acts);
     });
   }
+  function pricedDishSort(recipe, sort, n, taken) {
+    var r = F.state.recipes[recipe], honey = r.needs["p:honey"], ingredient = honey ? "honey" : "flour";
+    var key = "p:" + ingredient, count = r.needs[key];
+    if (!count || !/^[gh]:/.test(sort) || recipe === "flour") return sort;
+    var total = taken.reduce(function (sum, x) { return recKey(x[0]) === ingredient ? sum + x[1] * itemOf(x[0]).dust : sum; }, 0);
+    var dust = (r.dust - count * (honey ? HONEY_PRICE[2] : FLOUR_PRICE[2])) * (sort.split(":")[3] === "m" ? 3 : 1) + Math.round(total / n);
+    return sort + ":d" + dust;
+  }
   // варианты рецептов: выпечка и мука — по сорту муки/колосьев, суп, похлёбка, чай, джем — по сорту сырья
   function kitchenRows(kind, max) {
     var s = F.state;
@@ -7204,8 +7258,8 @@
     Object.keys(s.recipes).filter(function (k) { return s.recipes[k].kind === kind; }).forEach(function (k) {
       var r = s.recipes[k], sorts = [];
       if (k === "flour") (s.barn || []).forEach(function (it) { var g = s.strains[it.strain]; if (it.count > 0 && g && g.shape === "grain") sorts.push(it.strain); });
-      else if (r.needs["p:honey"]) (s.barn || []).forEach(function (it) { var hk = sortKey(it.strain); if (it.count > 0 && recKey(it.strain) === "honey" && hk && sorts.indexOf(hk) < 0) sorts.push(hk); });
-      else if (r.needs["p:flour"]) (s.barn || []).forEach(function (it) { if (it.count > 0 && recKey(it.strain) === "flour") sorts.push(sortKey(it.strain)); });
+      else if (r.needs["p:honey"]) (s.barn || []).forEach(function (it) { var hk = baseSort(sortKey(it.strain)); if (it.count > 0 && recKey(it.strain) === "honey" && hk && sorts.indexOf(hk) < 0) sorts.push(hk); });
+      else if (r.needs["p:flour"]) (s.barn || []).forEach(function (it) { var fk = baseSort(sortKey(it.strain)); if (it.count > 0 && recKey(it.strain) === "flour" && sorts.indexOf(fk) < 0) sorts.push(fk); });
       else if (RAW_MAIN[k]) (s.barn || []).forEach(function (it) { var g = s.strains[it.strain]; if (it.count > 0 && g && g.shape === RAW_MAIN[k] && sorts.indexOf(rawKey(g)) < 0) sorts.push(rawKey(g)); });
       var price2 = function (x) { return k === "flour" ? ((s.strains[x] || {}).dust || 0) : RAW_MAIN[k] || r.needs["p:honey"] ? ((itemOf("p:" + k + "@" + x) || {}).dust || 0) : ((itemOf("p:flour@" + x) || {}).dust || 0); };
       sorts.sort(function (a, c) { return price2(a) - price2(c); });
@@ -7214,6 +7268,8 @@
     });
     return rows2.map(function (q) {
       var k = q[0], sort = q[1], r = s.recipes[k], can = max, outKey = k === "flour" && sort && s.strains[sort] ? flourKey(s.strains[sort]) : sort;
+      var ingredient = r.needs["p:honey"] ? "p:honey" : "p:flour";
+      if (r.needs[ingredient] && sort) outKey = pricedDishSort(k, sort, 1, takeFor(ingredient, k, sort, r.needs[ingredient], true));
       var pid = "p:" + k + (outKey ? "@" + outKey : ""), info = itemOf(pid) || r;   // мельница: колосья → мука своего сорта
       var parts = Object.keys(r.needs).map(function (nd) {
         var have = haveFor(nd, k, sort), lbl = NEED[nd];
@@ -7234,7 +7290,7 @@
     var s = F.state, mill = kind === "mill", top = el("div"), body = el("div");
     sh.appendChild(top);
     if (mill && wetLeft()) { var wnt = el("div", "sub", "💧 Часть колосьев мокрая после ливня — они сохнут в амбаре. Смолоть их можно через " + fmtLeft(wetLeft()) + "."); sh.appendChild(wnt); }
-    sh.appendChild(el("div", "sub", mill ? "Выбери колосья и нажми «Смолоть» — мука будет готовиться в свободной ячейке. Мука берёт расцветку колосьев, а сорт — по их цене."
+    sh.appendChild(el("div", "sub", mill ? "Выбери колосья и нажми «Смолоть» — мука будет готовиться в свободной ячейке. Чем дороже колосья, тем дороже мука."
                                          : "Выбери блюдо и нажми «Испечь» — оно будет готовиться в свободной ячейке печи. Блюдо помнит сырьё: из дорогого сырья выходит дороже. Звёздный уголь из амбара допекает ячейку сразу. Все рецепты — в справочнике, на странице «Кухня»."));
     sh.appendChild(body);
     var verb = mill ? "Смолоть " : "Испечь ";
@@ -7338,8 +7394,10 @@
           else qtyBox(pl, { key: "cook:" + v.k + ":" + v.sort, max: function () { return v.can; },
             acts: [{ t: function (n) { return verb + n + " · ⏱ " + fmtLeft(r.min * 60 * n); }, run: function (n) {
               haptic("success");
-              var t0 = farmNow(), rk = v.outKey ? v.k + "@" + v.outKey : v.k, took = [];
+              var t0 = farmNow(), took = [];
               Object.keys(r.needs).forEach(function (nd) { took = took.concat(takeFor(nd, v.k, v.sort, r.needs[nd] * n)); });
+              var outKey = mill ? v.outKey : pricedDishSort(v.k, v.sort, n, took);
+              var rk = outKey ? v.k + "@" + outKey : v.k;
               s.jobs = (s.jobs || []).concat([{ kind: slot, recipe: rk, n: n, started: t0, ready: t0 + r.min * 60 * n, undo: true, took: took }]);
               renderFarm();
               toast((mill ? "Мельница мелет: " : "В печи: ") + (itemName(v.pid) || r.name).toLowerCase() + " ×" + n);
