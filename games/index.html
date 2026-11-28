@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611282231";
+    var BUILD = "202611290027";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -8163,6 +8163,22 @@
     ctx.strokeStyle = colors[2]; ctx.lineWidth = 2; ctx.lineJoin = "round";
     ctx.stroke(path); ctx.fillStyle = fill; ctx.fill(path, "evenodd");
   }
+  function centerMedalIcon(canvas) {
+    var w = canvas.width, h = canvas.height;
+    var pixels = canvas.getContext("2d").getImageData(0, 0, w, h).data;
+    var left = w, top = h, right = -1, bottom = -1;
+    // Центрируем рисунок, учитывая прозрачные поля холста. Полупрозрачная тень не входит в рисунок.
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        if (pixels[(y * w + x) * 4 + 3] < 128) continue;
+        left = Math.min(left, x); right = Math.max(right, x);
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < 0) return;
+    var dx = (w - 1 - left - right) / (2 * w), dy = (h - 1 - top - bottom) / (2 * h);
+    canvas.style.transform = "translate(" + (dx * 100) + "%, " + (dy * 100) + "%)";
+  }
   function renderAchievements(box, achievements) {
     var medals = (achievements || []).filter(function (entry) { return Object.hasOwn(EVENT_MEDALS, entry.id); });
     if (!medals.length) {
@@ -8183,6 +8199,7 @@
       art.setAttribute("aria-hidden", "true");
       badge.appendChild(canvas);
       drawMedalIcon(canvas, data[4], colors);
+      centerMedalIcon(canvas);
       badge.insertAdjacentHTML("beforeend", `
         <svg class="event-medal-lettering" viewBox="0 0 100 100">
           <defs>
