@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611291625";
+    var BUILD = "202611291644";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -35,9 +35,9 @@
 </script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="number-format.js?v=1"></script>
-<link rel="stylesheet" href="planets/planets.css">
+<link rel="stylesheet" href="planets/planets.css?v=2">
 <script src="planets/globes.js"></script>
-<script src="planets/planets.js"></script>
+<script src="planets/planets.js?v=2"></script>
 <style>
   :root {
     --bg: #120a05;
@@ -1202,6 +1202,11 @@
       <button class="orbit-refresh" id="orbit-refresh" type="button" aria-label="Обновить карту" title="Обновить карту">↻</button>
     </div>
     <div class="orbit-message" id="orbit-message" role="status" hidden></div>
+    <section class="orbit-investments" id="orbit-investments" aria-labelledby="orbit-investments-title" hidden>
+      <h2 id="orbit-investments-title">Мои взносы</h2>
+      <p id="orbit-investments-empty">У тебя пока нет взносов.</p>
+      <ul id="orbit-investments-list" hidden></ul>
+    </section>
     <article id="orbit-deed" class="orbit-deed" hidden></article>
   </section>
 

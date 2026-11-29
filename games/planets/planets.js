@@ -231,10 +231,29 @@
         }
       });
     }
+    function renderInvestments() {
+      const section = find("orbit-investments");
+      section.hidden = Boolean(world) || !state;
+      if (section.hidden) return;
+
+      const list = find("orbit-investments-list");
+      const rows = state.plots.filter((plot) => plot.mine > 0 && land[plot.id]).map((plot) => {
+        const parcel = land[plot.id];
+        const row = element("li");
+        const location = element("div");
+        location.append(element("strong", "", parcel.name), element("span", "", worlds[parcel.world]));
+        row.append(location, element("b", "orbit-investment-amount", fmt(plot.mine) + " ✦"));
+        return row;
+      });
+      list.replaceChildren(...rows);
+      list.hidden = rows.length === 0;
+      find("orbit-investments-empty").hidden = rows.length > 0;
+    }
     function render() {
       const panel = find("orbit-deed");
       panel.replaceChildren();
       panel.hidden = true;
+      renderInvestments();
       if (!state) return;
       find("orbit-wallet").textContent = "✦ " + compact(state.dust);
       find("orbit-wallet").title = fmt(state.dust) + " звёздной пыли";

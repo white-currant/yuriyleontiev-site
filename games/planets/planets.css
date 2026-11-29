@@ -150,6 +150,14 @@ body[data-screen="planets"]::after {
 .orbit-controls { display:flex; justify-content:space-between; align-items:center; margin:11px 0 13px; gap:12px; }
 .orbit-controls button, .orbit-secondary { color:var(--cream); background:#242038; border:1px solid var(--line); border-radius:5px; min-height:37px; padding:6px 11px; }
 .orbit-controls .orbit-refresh { padding-inline:12px; font-size:18px; }
+.orbit-investments h2 { color:var(--cream); font-size:17px; margin:16px 0 8px; }
+.orbit-investments ul { list-style:none; padding:0; margin:0; }
+.orbit-investments li {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  border-top:1px solid var(--line); padding:9px 0;
+}
+.orbit-investments li span, .orbit-investments p { display:block; color:#c4b9d5; font-size:12px; }
+.orbit-investment-amount { color:var(--amber); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .orbit-deed {
   --stamp:#815e8d;
   position:relative; color:var(--ink); background:#ebd5b6;
