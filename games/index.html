@@ -35,6 +35,9 @@
 </script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="number-format.js?v=1"></script>
+<link rel="stylesheet" href="planets/planets.css">
+<script src="planets/globes.js"></script>
+<script src="planets/planets.js"></script>
 <style>
   :root {
     --bg: #120a05;
@@ -215,9 +218,6 @@
   .seed .cost { font-family: var(--mono); font-size: 13px; color: var(--gold); }
   .seed[disabled] { opacity: .4; }
   .vgrid { margin-top: 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
-  .dg-card.dg-locked .art { transform: scale(1.05); cursor: default; }   /* размыта сама картинка card.webp — чёткую не скачать (2026-11-20) */   /* до открытия — размыто (2026-11-20) */
-  .dg-card .art { transition: filter .8s, transform .8s; }
-  .dg-card.dg-locked .btn:disabled { opacity: 1; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
   .devlink { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin: 14px 0 0; padding: 14px 16px; border-radius: 14px;
     background: rgba(255, 255, 255, .06); color: inherit; text-decoration: none; }
   .devlink b { font-size: 15px; } .devlink span { grid-column: 1; font-size: 12.5px; color: rgba(246, 239, 227, .6); }
@@ -254,8 +254,8 @@
   .cardev span { display: block; margin-top: 2px; font-size: 12px; color: rgba(246, 239, 227, .55); }
   .cardok { margin-top: 10px; font-size: 12.5px; color: #8ff0bf; }
   .cardok.bad { color: #ff8a7a; }
-  .colltabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-  .colltabs button { height: 38px; padding: 0 3px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .07); color: rgba(246, 239, 227, .75); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .colltabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 14px; }
+  .colltabs button { height: 38px; padding: 0 3px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .07); color: rgba(246, 239, 227, .75); font: inherit; font-size: clamp(10px, 3vw, 14px); font-weight: 700; cursor: pointer; }
   .colltabs button.on { background: linear-gradient(180deg, #ffe0a3, var(--gold)); color: #2a1406; box-shadow: 0 4px 16px rgba(242, 169, 59, .3); }   /* как вкладки гильдии */
   .achievement-grid { gap: 18px 10px; padding-bottom: 10px; }
   .achievement-grid .vrec { cursor: pointer; }
@@ -1144,13 +1144,20 @@
           <button class="btn" id="tofarm">На ферму</button>
         </div>
       </div>
-      <!-- Подземелье: до открытия видно только хозяину (переключатель DG_OPEN на сервере) -->
-      <div class="game-card art-card dg-card" id="dgcard" hidden>
-        <img class="art" id="dgart" src="dg/card.webp" alt="" style="object-fit:cover; object-position:50% 22%">
+      <div class="game-card art-card">
+        <img class="art" id="dgart" src="dg/card-1875ac22ed65.webp" alt="" style="object-fit:cover; object-position:50% 22%">
         <div class="art-body">
           <h2>Подземелье</h2>
-          <p id="dgdesc">Спускайся за костями, бей слизней, добывай удобрения.</p>
+          <p>Спускайся за костями, бей слизней, добывай удобрения.</p>
           <button class="btn" id="todg">В подземелье</button>
+        </div>
+      </div>
+      <div class="game-card art-card">
+        <img class="art planet-card-art" id="planet-card-art" src="planets/lobby.webp?v=3" alt="" width="640" height="640">
+        <div class="art-body">
+          <h2>Звёздные владения</h2>
+          <p>Вкладывай пыль в стройки и получай участки на планетах.</p>
+          <button class="btn" id="to-planets" type="button">К планетам</button>
         </div>
       </div>
     </div>
@@ -1165,6 +1172,37 @@
       <div id="collbody"></div>
     </div>
     <div class="foot"><a href="#" id="privacy">Что хранит бот и как удалить свои данные</a></div>
+  </section>
+
+  <section class="screen orbit" id="planets" hidden>
+    <div class="orbit-top">
+      <button class="exit" id="orbit-exit" type="button">← Гильдия</button>
+      <span class="orbit-wallet" id="orbit-wallet" aria-label="Баланс звёздной пыли">✦ —</span>
+    </div>
+    <h1>Звёздные владения</h1>
+    <p class="orbit-intro" id="orbit-intro">Выбери планету на карте.</p>
+    <div class="orbit-board" id="orbit-map" role="group" aria-label="Карта планет">
+      <div class="orbit-track" aria-hidden="true"></div>
+      <button class="orbit-planet" type="button" data-planet="selene" aria-expanded="false" aria-controls="orbit-sites">
+        <canvas class="orbit-sphere" data-world="selene" aria-hidden="true"></canvas>
+        <span>Проксима Центавра b</span>
+      </button>
+      <button class="orbit-planet orbit-planet-small" type="button" data-planet="arcadia" aria-expanded="false" aria-controls="orbit-sites">
+        <canvas class="orbit-sphere" data-world="arcadia" aria-hidden="true"></canvas>
+        <span>TRAPPIST-1 e</span>
+      </button>
+      <div id="orbit-sites" role="group" aria-label="Участки на планете" hidden></div>
+    </div>
+    <div class="orbit-controls">
+      <div id="orbit-turn" class="orbit-turn" role="group" aria-label="Вращение планеты" hidden>
+        <button id="orbit-left" type="button" aria-label="Повернуть планету влево">←</button>
+        <button id="orbit-right" type="button" aria-label="Повернуть планету вправо">→</button>
+      </div>
+      <button id="orbit-own" type="button">Владения</button>
+      <button class="orbit-refresh" id="orbit-refresh" type="button" aria-label="Обновить карту" title="Обновить карту">↻</button>
+    </div>
+    <div class="orbit-message" id="orbit-message" role="status" hidden></div>
+    <article id="orbit-deed" class="orbit-deed" hidden></article>
   </section>
 
   <!-- раунд -->
@@ -1260,7 +1298,6 @@
   if (local && new URLSearchParams(location.search).get("api")) API = new URLSearchParams(location.search).get("api");
 
   var tg = window.Telegram && Telegram.WebApp;
-  try { if (localStorage.getItem("dg-owner") === "1") document.getElementById("dgcard").hidden = false; } catch (e) {}   // подземелье хозяину видно всегда, не дожидаясь профиля (его просьба 2026-11-20)
   // «← Гильдия» на ферме убрана (его просьба 2026-11-20): то же делает круглая «‹» Телеграма слева вверху. Вне Телеграма (у браузера своей «назад» нет) — остаётся
   if (tg && tg.BackButton && tg.platform && tg.platform !== "unknown") { var fe = document.getElementById("farmexit"); if (fe) { fe.remove(); document.getElementById("farmtop").classList.add("noexit"); } }
   var initData = (tg && tg.initData) || (local && new URLSearchParams(location.search).get("init")) || "";
@@ -1353,7 +1390,7 @@
   }
 
   function show(id) {
-    ["home", "game", "nope", "farm", "farm-shop", "farm-neighbors", "farm-visit"].forEach(function (s) { $(s).hidden = s !== id; });
+    ["home", "game", "nope", "farm", "farm-shop", "farm-neighbors", "farm-visit", "planets"].forEach(function (s) { $(s).hidden = s !== id; });
     var was = document.body.dataset.screen; document.body.dataset.screen = id; scrollTo(0, 0);
     playSelect(playGameFor(id));
     if (farmSession && id.indexOf("farm") !== 0) leaveFarm();
@@ -1362,11 +1399,11 @@
     if (was && was !== id) document.querySelectorAll(".sheet-wrap,.thanks-wrap").forEach(function (w) { w.remove(); });   // ушёл с экрана — его окна закрываются (баг 2026-11-16: окно семени осталось поверх гильдии)
     if (!document.querySelector(".sheet-wrap")) document.documentElement.classList.remove("locked");
     // ферма: сверху закатное небо сцены, снизу трава; остальные экраны фермы — ночное небо
-    var outdoors = id === "farm" || id === "farm-visit", bgc = id.indexOf("farm") === 0 ? "#5a3820" : "#120a05";   // ферма — «деревянная» панель
+    var outdoors = id === "farm" || id === "farm-visit", bgc = id.indexOf("farm") === 0 ? "#5a3820" : id === "planets" ? "#141327" : "#120a05";   // ферма — «деревянная» панель
     document.documentElement.style.background = bgc === "#120a05" ? "" : bgc;
     try { tg && tg.setHeaderColor(outdoors ? "#241a52" : bgc); tg && tg.setBackgroundColor(bgc); } catch (e) {}
     if (id === "game" && was !== "game") { dispatchEvent(new Event("resize")); dust.start(); attractor.stop(); }
-    if (id !== "game") { dust.stop(); if (id.indexOf("farm") === 0) attractor.stop(); else attractor.start(); }
+    if (id !== "game") { dust.stop(); if (id.indexOf("farm") === 0 || id === "planets") attractor.stop(); else attractor.start(); }
     if (tg && tg.BackButton) { if (id === "home" || id === "nope") tg.BackButton.hide(); else tg.BackButton.show(); }
   }
   function nope(text) { $("nopetext").textContent = text; show("nope"); }
@@ -1397,11 +1434,7 @@
     $("title").textContent = p.title; $("name").textContent = p.name;
     $("sigil").textContent = initial(p.name);
     setPhoto($("sigil"), p.avatar); rankFrame($("sigil"), p.title, 36);
-    // подземелье (его решение 2026-11-20): открывается всем в 00:00 21 ноября (UTC+3); до этого у остальных — размытая картинка и отсчёт на кнопке
-    var dgMine = !!(p.dg || ("link" in p && p.link === null)); $("dgcard").hidden = !(dgMine || p.dg_at); fertTab(dgMine);
-    if (p.dg_art && $("dgart").getAttribute("src") !== p.dg_art) $("dgart").src = p.dg_art;   // чёткая — только кому открыто
-    dgLock(dgMine ? 0 : p.dg_at, p.now);
-    try { if (dgMine) localStorage.setItem("dg-owner", "1"); else localStorage.removeItem("dg-owner"); } catch (e) {}   // заранее показываем только тому, кому открыто   // хозяин — запомнить: карточка подземелья сразу при старте (2026-11-20)   // удобрение в лавке — только хозяину (его срочная правка 2026-11-19): у остальных вкладки нет вовсе                 // подземелье — пока только хозяину: у него одного нет привязки канала
+    fertTab(Boolean(p.dg || ("link" in p && p.link === null)));
     $("pts").textContent = formatGameNumber(p.points) + " " + plural(p.points, "очко", "очка", "очков");
     $("karma").textContent = p.karma; $("place").textContent = p.place || "—";
     var lad = [0, 30, 100, 250, 500, 1000, 2000, 5000, 12000, 25000, 50000], prev = 0;
@@ -1530,17 +1563,18 @@
           body.appendChild(fm);
           if (p.farm.pub) body.appendChild(btn("В гости на ферму", "ghost", function () { close(); visit(p.farm.pub); }));
         }
-        var collection = el("div"); body.appendChild(collection); renderPlayerCollection(collection, p);
+        var collection = el("div"); body.appendChild(collection); renderPlayerCollection(collection, p, r.ref);
       }).catch(function (e) { body.textContent = "Не получилось: " + e.message; });
     });
   }
-  function renderPlayerCollection(box, p) {
+  function renderPlayerCollection(box, p, ref) {
     var tab = "vinyl", vs = (p.items || []).filter(function (x) { return x.game === "farm" && x.kind === "vinyl"; })
       .sort(function (a, b) { return TRANK[b.tier] - TRANK[a.tier] || FRANK[b.finish] - FRANK[a.finish] || b.at - a.at; });
     var cs = (p.cards || []).slice().sort(function (a, b) { return (CARDRANK[b.kind] || 0) - (CARDRANK[a.kind] || 0) || (b.foil ? 1 : 0) - (a.foil ? 1 : 0) || b.at - a.at; });
     function draw() {
       box.innerHTML = "";
       box.appendChild(collectionTabs(tab, function (next) { tab = next; draw(); }));
+      if (tab === "parcels") return planets.renderProfile(box, ref);
       if (tab === "achievements") return renderAchievements(box, p.achievements);
       var list = tab === "cards" ? cs : vs, h = el("div", "mono", (tab === "cards" ? "Карты" : "Пластинки") + " · " + list.length); h.style.marginTop = "18px"; box.appendChild(h);
       if (!list.length) { box.appendChild(el("div", "sub", tab === "cards" ? "Карт пока нет." : "Пластинок пока нет.")); return; }
@@ -8160,7 +8194,7 @@
   }
   function collectionTabs(current, select) {
     var tabs = el("div", "colltabs");
-    [["vinyl", "Пластинки"], ["cards", "Карты"], ["achievements", "Достижения"]].forEach(function (entry) {
+    [["vinyl", "Пластинки"], ["cards", "Карты"], ["achievements", "Достижения"], ["parcels", "Участки"]].forEach(function (entry) {
       var active = current === entry[0], button = el("button", active ? "on" : "", entry[1]);
       button.type = "button";
       button.setAttribute("aria-pressed", String(active));
@@ -8287,6 +8321,10 @@
     box.innerHTML = "";
     F.collTab = F.collTab || "vinyl";
     box.appendChild(collectionTabs(F.collTab, function (next) { F.collTab = next; renderColl(); }));
+    if (F.collTab === "parcels") {
+      $("collsub").textContent = "";
+      return planets.renderProfile(box);
+    }
     if (F.collTab === "cards") return renderCards(box);
     if (F.collTab === "achievements") {
       $("collsub").textContent = "";
@@ -8539,6 +8577,10 @@
   }
 
   $("tofarm").onclick = openFarm;
+  var planets = window.createPlanets({ call: call, el: el, sheet: sheet });
+  $("to-planets").onclick = function () { show("planets"); planets.enter(); };
+  $("planet-card-art").onclick = function () { $("to-planets").click(); };
+  $("orbit-exit").onclick = function () { if (!planets.back()) home(); };
   // подземелье — поверх мини-приложения, в своей рамке: внутри свои страницы (убежище ↔ бой), а вход Телеграма не теряется
   // подземелье в рамке зовёт сервер и рисует блюда через главное окно: вход Телеграма и значки еды — одни на всё мини-приложение
   window.dgCall = call; window.dgIcon = function (cv, id) { itemIcon(cv, id); };
@@ -8561,17 +8603,7 @@
     document.body.appendChild(w); document.documentElement.classList.add("locked");
     playSelect("dungeon");
   }
-  var dgLockTimer = 0, dgLocked = false;
-  function dgLock(at, srvNow) {                                  // отсчёт до открытия: разница часов телефона и сервера учитывается
-    clearInterval(dgLockTimer); var off = srvNow ? srvNow - Date.now() / 1000 : 0, card = $("dgcard"), b = $("todg");
-    var tick = function () { var left = Math.max(0, Math.round(at - (Date.now() / 1000 + off)));
-      dgLocked = left > 0; card.classList.toggle("dg-locked", dgLocked); b.disabled = dgLocked;
-      $("dgdesc").style.visibility = dgLocked ? "hidden" : "";                 // до открытия описания нет (его правка 2026-11-20)
-      if (!dgLocked) { clearInterval(dgLockTimer); b.textContent = "В подземелье"; if (at) { fertTab(true); call("/api/me").then(function (p2) { if (p2 && p2.dg_art) $("dgart").src = p2.dg_art; }).catch(function () {}); } return; }   // в полночь — чёткая картинка с сервера
-      var h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), sec = left % 60; b.textContent = (h ? h + ":" : "") + String(m).padStart(h ? 2 : 1, "0") + ":" + String(sec).padStart(2, "0"); };
-    tick(); if (dgLocked) dgLockTimer = setInterval(tick, 1000);
-  }
-  $("todg").onclick = function () { if (!dgLocked) openDungeon(); }; $("dgart").onclick = function () { if (!dgLocked) openDungeon(); };
+  $("todg").onclick = openDungeon; $("dgart").onclick = openDungeon;
   $("toneighbors").onclick = openNeighbors;
   $("toshop").onclick = function () { openShop("buy"); };
   $("shop-refresh").onclick = function () {
@@ -8595,6 +8627,7 @@
       if (!topSheet._stepBack || !topSheet._stepBack()) topSheet.click();
       return;
     }      // «Назад» Телеграма сначала закрывает открытое окно, а не уходит с экрана
+    if (cur === "planets" && planets.back()) return;
     if (cur === "farm-visit") openNeighbors(); else if (cur === "farm-neighbors" || cur === "farm-shop") openFarm(); else home();
   }
 

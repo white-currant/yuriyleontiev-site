@@ -41,6 +41,7 @@ const RANKS: [number, string][] = [[0, "Ученик звёзд"], [30, "Лов�
   [5000, "Верховный маг"], [12000, "Звёздный оракул"], [25000, "Хранитель галактики"], [50000, "Творец звёзд"]];
 
 import * as farm from "./farm";
+import * as planets from "./planets";
 
 let DB: any = null;     // привязка D1 (env.DB)
 let ENV: any = {};      // секреты (env.GAMES_KEY)
@@ -601,6 +602,20 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/player": return json(await playerCard(String(body.ref || "")));
     case "/api/link/start": return json(await linkStart(user));
     case "/api/link/remove": return json(await linkRemove(user));
+    case "/api/planets": return json(await planets.board(q, user.id, today()));
+    case "/api/planets/builders": return json(await planets.builders(q, body?.id, await hiddenIds()));
+    case "/api/planets/contribute": {
+      const result = await planets.contribute(q, user.id, today(), body?.id, body?.amount, body?.nonce);
+      if (!("contributed" in result)) return json(result);
+      return json({ ...result, detail: await planets.builders(q, body.id, await hiddenIds()) });
+    }
+    case "/api/planets/holdings": {
+      if (body?.ref == null) return json(await planets.holdings(q, user.id));
+      if (typeof body?.ref !== "string" || !/^[a-f0-9]{16}$/.test(body.ref)) return json({ error: "Игрок не найден" });
+      const [player] = await q("SELECT user FROM g_refs WHERE ref = ?", [body.ref]);
+      if (!player || (await hiddenIds()).includes(Number(player[0]))) return json({ error: "Игрок не найден" });
+      return json(await planets.holdings(q, Number(player[0])));
+    }
     // «Лунная ферма»
     case "/api/farm": return json(await farm.farmState(user));
     case "/api/farm/tea-prank/start": return json(await farm.startTeaPrank(user.id));
