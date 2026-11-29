@@ -327,7 +327,7 @@ const PLAY_GAMES = new Map([
   ["guess", "Угадай трек"],
   ["planets", "Звёздные владения"],
 ]);
-const PLAY_MAX_SECONDS = 90; // минута накопления плюс запас на задержку таймера
+const PLAY_MAX_SECONDS = 330; // пять минут накопления плюс запас на задержку таймера
 const playDay = (at: number) => Math.floor((at + TZ_SHIFT) / 86400);
 const dayStart = (day: number) => day * 86400 - TZ_SHIFT;
 async function recordPlay(uid: number, mode: string, seconds: unknown) {
