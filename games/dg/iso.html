@@ -400,13 +400,30 @@
   var mapC = document.getElementById("map"), mg = mapC.getContext("2d");
   function hasSlimes(r) { return r.mobs.some(function (m) { return m.hp > 0 || m.fuseAt > 0; }); }
   function drawMap() {
-    var xs = rooms.map(function (r2) { return r2.gx; }), ys = rooms.map(function (r2) { return r2.gy; }), mnx = Math.min.apply(0, xs), mny = Math.min.apply(0, ys);
-    mg.clearRect(0, 0, 40, 40);
-    rooms.forEach(function (r2) { if (!r2.seen) return; var x = 2 + (r2.gx - mnx) * 8, y = 2 + (r2.gy - mny) * 8;
-      var clear = !hasSlimes(r2) && !r2.drops.length;
-      mg.fillStyle = r2 === cur ? "#ffc469" : r2.secret ? "#e0505c" : clear ? "#6f6a86" : "#b7b0d6"; mg.fillRect(x, y, 6, 6);
-      if (r2.heal && !r2.heal.used) { mg.fillStyle = "#5ee0a0"; mg.fillRect(x + 2, y + 2, 2, 2); }
-      mg.fillStyle = "#4b4560"; if (r2.pu) mg.fillRect(x + 6, y + 2, 2, 2); if (r2.pv) mg.fillRect(x + 2, y + 6, 2, 2);
+    var xs = rooms.map(function (r) { return r.gx; }), ys = rooms.map(function (r) { return r.gy; });
+    var minX = Math.min.apply(null, xs), minY = Math.min.apply(null, ys);
+    var span = Math.max(Math.max.apply(null, xs) - minX, Math.max.apply(null, ys) - minY) + 1;
+    var side = Math.max(40, span * 8 + 2);
+    if (mapC.width !== side) mapC.width = mapC.height = side;
+    mg.clearRect(0, 0, side, side);
+    var doors = [
+      ["mu", "pu", -1, 0, -2, 2], ["pu", "mu", 1, 0, 6, 2],
+      ["mv", "pv", 0, -1, 2, -2], ["pv", "mv", 0, 1, 2, 6],
+    ];
+    rooms.forEach(function (r) {
+      if (!r.seen) return;
+      var x = 2 + (r.gx - minX) * 8, y = 2 + (r.gy - minY) * 8;
+      var clear = !hasSlimes(r) && !r.drops.length;
+      mg.fillStyle = r === cur ? "#ffc469" : r.secret ? "#e0505c" : clear ? "#6f6a86" : "#b7b0d6";
+      mg.fillRect(x, y, 6, 6);
+      if (r.heal && !r.heal.used) { mg.fillStyle = "#5ee0a0"; mg.fillRect(x + 2, y + 2, 2, 2); }
+      mg.fillStyle = "#4b4560";
+      doors.forEach(function (door) {
+        if (!r[door[0]]) return;
+        var next = room(r.gx + door[2], r.gy + door[3]);
+        if (!next || !next[door[1]] || (next.secret && !next.seen)) return;
+        mg.fillRect(x + door[4], y + door[5], 2, 2);
+      });
     });
   }
   // поход на сервере (2026-11-19): вход оплачен едой в убежище, итог — один запрос при выходе. Погиб — кости 0; вышел сам или зачистил — кости твои.
