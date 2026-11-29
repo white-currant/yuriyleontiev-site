@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611292206";
+    var BUILD = "202611292234";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -2835,14 +2835,14 @@
   function thirstOf(s) { return s.thirst * (s.bonus === "hardy" ? 2 : 1); }      // минут на один полив; стойкому — вдвое дольше (его решение 2026-11-16)
   // рост: растёт только пока полито; сухое дольше dry_limit — засыхает (кроме «стойких»)
   // погода общая для всех: дни лунного ливня поливают грядки сами (интервалы присылает сервер)
-  function showers() { return (F.state && F.state.showers) || (F.visiting && F.visiting.showers) || []; }
   function farmOf() { return document.body.dataset.screen === "farm-visit" ? F.visiting : F.state; }   // чья ферма на экране
+  function showers() { var f = farmOf() || F.state; return (f && f.showers) || []; }
   function boosts() { var f = farmOf(); return (f && f.boost) || []; }
   function marksOf(f) { return (f && f.marks) || []; }
   function marksAt(i, f) { return marksOf(f || F.state).filter(function (m) { return m.idx === i; }).map(function (m) { return m.kind; }); }
   function near4(i) { return [i - 3, i + 3, i % 3 ? i - 1 : -1, i % 3 < 2 ? i + 1 : -1].filter(function (x) { return x >= 0 && x < 9; }); }
   function mythNear(i, f) { f = f || F.state; return near4(i).some(function (j) { var p = f.plots[j]; return p && p.crop && f.strains[p.crop] && f.strains[p.crop].myth; }); }
-  function weatherNow() { var w = (F.state && F.state.weather) || (F.visiting && F.visiting.weather); return w && w.today; }
+  function weatherNow() { var f = farmOf() || F.state; return f && f.weather && f.weather.today; }
   function plotInfo(pl, t, ss, dryLim) {
     var s = ss && ss[pl.crop]; if (!s) return null;
     var a = pl.wet_from, w = Math.min(t, pl.water_until), parts = w > a ? [[a, w]] : [], wetT = 0, lastWet = Math.max(pl.water_until, pl.planted), raining = false;
@@ -4825,7 +4825,17 @@
     }
     c.restore();
   }
-  function farmNow() { return F.state ? F.state.now + (Date.now() - F.fetched) / 1000 : Date.now() / 1000; }
+  var farmClock = null;
+  function syncFarmClock(serverNow) {
+    if (!Number.isFinite(serverNow)) return;
+    var receivedAt = performance.now();
+    // Ответ может прийти с задержкой или ждать применения в очереди. Он не должен отматывать часы фермы.
+    if (farmClock && serverNow <= farmClock.now + (receivedAt - farmClock.receivedAt) / 1000) return;
+    farmClock = { now: serverNow, receivedAt: receivedAt };
+  }
+  function farmNow() {
+    return farmClock ? farmClock.now + (performance.now() - farmClock.receivedAt) / 1000 : Date.now() / 1000;
+  }
   function farmAnim() {
     if (F.anim) return;
     var last = 0, lastFx = 0;
@@ -4839,19 +4849,24 @@
       }
       if (ts - lastFx >= 33) { lastFx = ts; var tf = Date.now();                    // слой эффектов — плавнее, ~30 кадров
         if (scr === "farm" && F.state) drawFxLayer($("scenecv"), F.state, farmNow(), tf);
-        if (scr === "farm-visit" && F.visiting) drawFxLayer($("visitcv"), F.visiting, F.visiting.now + (Date.now() - F.visiting.fetched) / 1000, tf); }
+        if (scr === "farm-visit" && F.visiting) drawFxLayer($("visitcv"), F.visiting, farmNow(), tf); }
       if (ts - last < 120) return; last = ts; F.frame = (F.frame || 0) + 1;
       if (scr === "farm") barnWhisper();      // счётчик перерисовок — ровный шаг для покадровых анимаций
       var t = Date.now();
       if (scr === "farm" && F.state) drawFarm($("scenecv"), 47, F.state.plots, farmNow(), t, F.state.rain_until > farmNow(), F.state.strains, F.state.dry_limit, true, F.state);
-      if (scr === "farm-visit" && F.visiting) { var v = F.visiting, vn = v.now + (Date.now() - v.fetched) / 1000;
+      if (scr === "farm-visit" && F.visiting) { var v = F.visiting, vn = farmNow();
         drawFarm($("visitcv"), v.seed, v.plots, vn, t, v.rain_until > vn, v.strains, v.dry_limit, false, v); }
     };
     F.anim = requestAnimationFrame(step);
   }
 
   function fmtLeft(sec) { sec = Math.max(0, sec | 0); return sec >= 3600 ? Math.floor(sec / 3600) + " ч" + (sec % 3600 >= 60 ? " " + Math.floor(sec % 3600 / 60) + " мин" : "") : sec >= 60 ? Math.ceil(sec / 60) + " мин" : sec + " с"; }
-  function fmtShort(sec) { sec = Math.max(0, sec | 0); return sec >= 3600 ? Math.floor(sec / 3600) + "ч " + Math.floor(sec % 3600 / 60) + "м" : sec >= 60 ? Math.ceil(sec / 60) + " мин" : sec + " с"; }
+  function fmtShort(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    if (sec < 60) return sec + " с";
+    var minutes = Math.ceil(sec / 60);
+    return minutes >= 60 ? Math.floor(minutes / 60) + "ч " + minutes % 60 + "м" : minutes + " мин";
+  }
   function toast(text) { var t = document.createElement("div"); t.className = "toast"; t.textContent = text; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
   var UPGRADES_ON = { oven: true, mill: false };   // печь прокачивается (его решение 2026-11-20), мельница — пока нет
   // выбранная самоцветная пыль не «прилипает» (жалоба Дениса 2026-11-17: ушёл в магазин, в покраску крыш — пыль осталась в руке,
@@ -5366,7 +5381,8 @@
     siblings(st);
     var wasW = F.state && F.state.wanderer && F.state.wanderer.left > 0 && F.wanderIn;       // стоял странник, а полнолуние кончилось — уходит
     evSpot(st);
-    F.state = st; F.fetched = Date.now(); if (wasW && !st.wanderer) { F.wanderIn = 0; wanderLeave(); } renderFarm(); if (F.invRedraw) F.invRedraw();
+    syncFarmClock(st.now);
+    F.state = st; if (wasW && !st.wanderer) { F.wanderIn = 0; wanderLeave(); } renderFarm(); if (F.invRedraw) F.invRedraw();
     if (F.barnRedraw) F.barnRedraw();
     if (st.tea_prank) updateTeaPrank(st.tea_prank);
     if (!$("farm-shop").hidden) { setText($("shopdust"), "✦ " + formatGameNumber(st.dust)); if (!F.pending) renderShopTab(); }   // лавка открыта — баланс и «у тебя N» тоже
@@ -5374,7 +5390,11 @@
   function farmLoop() {
     clearInterval(F.tick);
     F.tick = setInterval(function () {
-      if (F.state && !$("farm").hidden && !(F.bookEl && F.bookEl.isConnected)) {
+      var screen = document.body.dataset.screen;
+      if (screen === "farm-visit" && F.visiting) {
+        var v = F.visiting;
+        renderPlots($("visitplots"), v.plots, farmNow(), false, v.strains, v.dry_limit);
+      } else if (screen === "farm" && F.state && !(F.bookEl && F.bookEl.isConnected)) {
         renderFarm();
         maybeShowBreeding();
       }
@@ -8693,12 +8713,15 @@
     if (pauseTrade()) return;
     call("/api/farm/visit", { pub: pub }).then(function (v) {
       if (v.error) return toast(v.error);
-      F.visiting = { pub: pub, seed: parseInt(pub.slice(0, 6), 16), rain_until: v.rain_until, plots: v.plots, now: v.now, fetched: Date.now(), odd_win: v.odd_win, odd_for: v.odd_for, odd_near: v.odd_near,
+      syncFarmClock(v.now);
+      var now = farmNow();
+      F.visiting = { pub: pub, seed: parseInt(pub.slice(0, 6), 16), rain_until: v.rain_until, plots: v.plots, odd_win: v.odd_win, odd_for: v.odd_for, odd_near: v.odd_near,
                      strains: v.strains, dry_limit: v.dry_limit, weather: v.weather, showers: v.showers,
                      builds: v.builds || [], jobs: v.jobs || [], levels: v.levels || {}, mono: v.mono, marks: v.marks || [], boost: v.boost || [], roof: v.roof, yard: v.yard };   // постройки и оформление соседа — иначе анимация показывает стандартный двор
       show("farm-visit"); $("vtitle").textContent = v.name;
-      drawFarm($("visitcv"), F.visiting.seed, v.plots, v.now, Date.now(), v.rain_until > v.now, v.strains, v.dry_limit, false, v); farmAnim();
-      renderPlots($("visitplots"), v.plots, v.now, false, v.strains, v.dry_limit);
+      drawFarm($("visitcv"), F.visiting.seed, v.plots, now, Date.now(), v.rain_until > now, v.strains, v.dry_limit, false, v);
+      renderPlots($("visitplots"), v.plots, now, false, v.strains, v.dry_limit);
+      farmLoop(); farmAnim();
       renderShop(pub, v);
       $("visitnote").textContent = v.title + " · пластинок: " + v.vinyls;
       var gb = $("giftbtn"), left = v.gifts_left == null ? 1 : v.gifts_left, per = v.gifts_per_day || 5;
