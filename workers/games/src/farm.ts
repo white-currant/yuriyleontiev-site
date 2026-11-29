@@ -894,8 +894,8 @@ export async function farmState(u: any) {
 async function farmState1(u: any, t: number, started: number, eventRows?: any[][]) {
   await normFlour(u.id);
   await mythTick(u.id); await mossEnd(u.id);
-  const EVS = await plotEvents(u.id), HON = await honeyTick(u.id, EVS);
-  const hive = (await q("SELECT item, count FROM f_hive WHERE user = ? AND count > 0", [u.id])).map(([item, count]) => ({ item: String(item), count: Number(count) }));
+  const EVS = await plotEvents(u.id), HON = await honeyTick(u.id, EVS) || {};
+  const hive = await hiveContents(u.id);
   const [[dust, unlocked, pub, water]] = await q("SELECT dust, unlocked, pub, water FROM f_farms WHERE user = ?", [u.id]);
   const plots = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ?`, [u.id]);
   const by = new Map(plots.map((p) => [Number(p[0]), p]));
@@ -1037,7 +1037,8 @@ export async function plant(u: any, idx: number, crop: string, receivedAt = Date
     const [count, listed] = ok[0];
     return { ...result, farm_patch: {
       kind: "plant", plot: plotView([idx, crop, t, 0, t, t], idx, Number(unlocked)),
-      seed: { strain: crop, count: Number(count), listed: Number(listed) }, now: now(),
+      seed: { strain: crop, count: Number(count), listed: Number(listed) },
+      honey: await compactHoney(u.id, await honeyTick(u.id, {})), now: now(),
     } };
   }
   return { ...result, farm: await farmState(u) };
@@ -1167,7 +1168,7 @@ export async function water(u: any, idx: number, receivedAt = Date.now(), compac
   if (compact && previousEvents?.length === 0 && !s.myth && !s.odd) return {
     points: POINTS_WATER,
     farm_patch: { kind: "water", plot: { idx, crop: s.id, planted: Number(p[2]), grown, wet_from: t, water_until: wetUntil },
-      water: Number(water[0]), now: now() },
+      water: Number(water[0]), honey: await compactHoney(u.id, await honeyTick(u.id, {})), now: now() },
   };
   return { points: POINTS_WATER, farm: await farmState(u) };
 }
@@ -1183,7 +1184,7 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
   if (EV[idx] && EV[idx].kind === "burning") return { error: "Грядка горит — потуши её лейкой или дождись угля" };
   const [p] = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ? AND idx = ?`, [u.id, idx]);
   if (!p) return { error: "Грядка пустая" };
-  await honeyTick(u.id, EV);                                             // таймер мёда — свежий (ливень мог сдвинуть конец), досидевшее — в улей
+  const honey = await honeyTick(u.id, EV);                                             // таймер мёда — свежий (ливень мог сдвинуть конец), досидевшее — в улей
   const t = now(), all = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ?`, [u.id]), boost = await boostOf(u.id);
   const ss = await strains(all.map((x) => x[1])), s = ss[p[1]], win = await oddWin(u.id), st = stateOf(p, s, t, boost, fastAt(all, ss, idx, win));
   if (!st.ripe && !st.dead) return { error: "Ещё не созрело" };
@@ -1311,7 +1312,7 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
   const vinyls = vinyl ? (await q(`SELECT item, tier, finish, count FROM g_items
     WHERE user = ? AND game = 'farm' AND kind = 'vinyl' AND item = ?`, [u.id, vinyl.id]))
     .map(([id, tier, finish, count]) => ({ id, tier, finish, count: Number(count) })) : undefined;
-  if (compact && previousEvents?.length === 0 && !s.odd && !s.myth && !hon.length && !marks.length &&
+  if (compact && previousEvents?.length === 0 && !s.odd && !s.myth && !marks.length &&
       !mossX && !wetGrain && !frost && !thawed.length && sunbeam < 0 && !breedingAdvanced) {
     const row = payout.results[0];
     const balance = vinyl?.dust
@@ -1319,10 +1320,11 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
       : hasBarn ? undefined : Number(row.dust);
     const products: Record<string, any> = {};
     if (hasBarn) for (const id of cropProductKeys(s)) products[id] = productInfo(id, {});
+    if (honey) delete honey[idx];
     return { ...result, vinyls, farm_patch: {
       kind: "harvest", plot: { idx, crop: null }, dust: balance, seeds: seedRows,
       barn: hasBarn ? { strain: s.id, count: Number(row.count) } : undefined,
-      seed_drop_until: seedDropUntil, products, now: now(),
+      seed_drop_until: seedDropUntil, products, honey: await compactHoney(u.id, honey), now: now(),
     } };
   }
   const state = await farmState(u);
@@ -1563,12 +1565,28 @@ function ripeAt(p: any[], s: Strain, t: number, boost: [number, number][], fast:
   return hi;
 }
 // таймеры мёда: заводятся у созревших растений, по окончании баночка — в улей (ровно один раз на посадку)
+async function hiveContents(uid: number) {
+  return (await q("SELECT item, count FROM f_hive WHERE user = ? AND count > 0", [uid]))
+    .map(([item, count]) => ({ item: String(item), count: Number(count) }));
+}
+
+async function compactHoney(uid: number, timers: Awaited<ReturnType<typeof honeyTick>>) {
+  if (!timers) return undefined;
+  const hive = await hiveContents(uid);
+  const plots = Object.fromEntries(Object.entries(timers).map(([idx, { planted, ...timer }]) => [idx, { planted, timer }]));
+  const products = Object.fromEntries([...new Set([...hive.map((entry) => entry.item),
+    ...Object.values(timers).map((timer) => timer.item)])].map((id) => [id, productInfo(id, {})]));
+  return { plots, hive, products };
+}
+
+type HoneyTimer = { item: string; until: number; planted: number; from?: number; dur?: number; got?: boolean };
+
 async function honeyTick(uid: number, EVS: Record<number, any>) {
   const [b] = await q("SELECT at FROM f_builds WHERE user = ? AND kind = 'hive'", [uid]);
-  if (!b) return {};
+  if (!b) return null;
   const t = now(), built = Number(b[0]), plots = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ?`, [uid]);
   const rows = new Map((await q("SELECT idx, planted, item, until, got FROM f_honey WHERE user = ?", [uid])).map((r) => [Number(r[0]), r]));
-  const ss = await strains(plots.map((p) => String(p[1]))), boost = await boostOf(uid), win = await oddWin(uid), out: Record<number, any> = {};
+  const ss = await strains(plots.map((p) => String(p[1]))), boost = await boostOf(uid), win = await oddWin(uid), out: Record<number, HoneyTimer> = {};
   for (const p of plots) {
     const idx = Number(p[0]), s = ss[String(p[1])], ev = EVS[idx] && EVS[idx].kind;
     if (!s || s.odd || ev === "burning" || ev === "coal") continue;
@@ -1577,7 +1595,7 @@ async function honeyTick(uid: number, EVS: Record<number, any>) {
     let start = 0;
     if (!r || !Number(r[4])) {                                           // начало и конец сбора — заново: конец сдвигает ливень
       const fast = fastAt(plots, ss, idx, win, t), st = stateOf(p, s, t, boost, fast);
-      if (!st.ripe) { if (r) out[idx] = { item: String(r[2]), until: Number(r[3]) }; continue; }
+      if (!st.ripe) { if (r) out[idx] = { item: String(r[2]), until: Number(r[3]), planted: Number(r[1]) }; continue; }
       start = Math.max(built, ripeAt(p, s, t, boost, fast));
       const until2 = honeyEnd(start, honeyFor(s));
       if (r && Number(r[3]) !== until2 && (await q("UPDATE f_honey SET until = ? WHERE user = ? AND idx = ? AND planted = ? AND got = 0 RETURNING 1", [until2, uid, idx, Number(p[2])])).length) r[3] = until2;
@@ -1597,7 +1615,7 @@ async function honeyTick(uid: number, EVS: Record<number, any>) {
       await q("INSERT INTO f_hive (user, item, count) VALUES (?, ?, 1) ON CONFLICT(user, item) DO UPDATE SET count = count + 1", [uid, String(r[2])]);
       r[4] = 1;
     }
-    out[idx] = { item: String(r[2]), until: Number(r[3]), ...(start ? { from: start, dur: honeyFor(s) } : {}), ...(Number(r[4]) ? { got: true } : {}) };   // from и dur — для полоски: в ливень она стоит
+    out[idx] = { item: String(r[2]), until: Number(r[3]), planted: Number(r[1]), ...(start ? { from: start, dur: honeyFor(s) } : {}), ...(Number(r[4]) ? { got: true } : {}) };   // from и dur — для полоски: в ливень она стоит
   }
   for (const idx of rows.keys()) await q("DELETE FROM f_honey WHERE user = ? AND idx = ?", [uid, idx]);   // растения уже нет
   return out;

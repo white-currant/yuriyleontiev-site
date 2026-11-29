@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611291954";
+    var BUILD = "202611292130";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -4039,6 +4039,30 @@
   // На экране действия видны сразу, на сервер отправляем их в порядке нажатий.
   F.pending = 0;
   var farmWrites = Promise.resolve(), farmRevision = 0, farmSnapshotAt = 0;
+  var farmReplies = [], farmNeedsReload = false;
+  function settleFarmReply(reply) {
+    if (reply && reply.farm) {
+      farmReplies = [reply];
+      farmNeedsReload = false;
+    } else if (reply && !reply.error) {
+      if (reply.farm_patch) farmReplies.push(reply);
+    } else farmNeedsReload = true;
+    if (--F.pending) return;
+
+    var state = F.state, full = false;
+    if (!farmNeedsReload) {
+      for (var i = 0; i < farmReplies.length; i++) {
+        var result = farmReplies[i];
+        if (result.farm) { state = result.farm; full = true; }
+        else if (!applyFarmPatch(state, result.farm_patch, result.hybrid)) { farmNeedsReload = true; break; }
+      }
+    }
+    var reload = farmNeedsReload, changed = farmReplies.length > 0;
+    farmReplies = [];
+    farmNeedsReload = false;
+    if (reload) loadFarm().catch(function () {});
+    else if (state && changed) setFarm(state, !full);
+  }
   function loadFarm(entering) {
     var revision = farmRevision, canApply = !F.pending, session = farmSession;
     return call("/api/farm").then(function (st) {
@@ -4050,9 +4074,8 @@
   function leaveFarm() { farmSession = null; }
   window.addEventListener("pagehide", leaveFarm);
   function farmCall(path, body) {
-    // Очередь быстрых действий заканчиваем полным состоянием, чтобы не затереть оптимистичные изменения.
-    if (!F.pending && F.state && Date.now() - farmSnapshotAt < 60000
-        && !hasBuild(F.state, "hive") && !F.state.mono
+    // Короткие ответы применяем по порядку после очереди, сохраняя мгновенный отклик на нажатия.
+    if (F.state && Date.now() - farmSnapshotAt < 60000 && !F.state.mono
         && (path === "/api/farm/plant" || path === "/api/farm/water" || path === "/api/farm/harvest")) {
       body = Object.assign({}, body, { compact: true });
     }
@@ -4063,21 +4086,12 @@
     var request = farmWrites.then(function () { return eggCollection ? eggCollection.then(send, send) : send(); });
     farmWrites = request.then(function () {}, function () {});
     return request.then(function (r) {
-      F.pending--;
-      if (r.error) {
-        toast(r.error);
-        if (!F.pending) loadFarm().catch(function () {});
-        return r;
-      }
-      if (!F.pending) {
-        if (r.farm) setFarm(r.farm);
-        else if (r.farm_patch && !applyFarmPatch(r.farm_patch, r.hybrid)) loadFarm().catch(function () {});
-      }
+      settleFarmReply(r);
+      if (r.error) toast(r.error);
       return r;
     }, function (e) {
-      F.pending--;
+      settleFarmReply(null);
       toast("Не получилось: " + e.message);
-      if (!F.pending) loadFarm().catch(function () {});
       throw e;
     });
   }
@@ -5215,18 +5229,18 @@
       setTimeout(function () { if (cm) { sceneShake(380); haptic("medium"); } else haptic("medium"); }, 500 + d * 700 + (cm ? 840 : 0)); d++; });
     F.evSeen = nk; try { localStorage.setItem("farm_evseen", JSON.stringify(nk)); } catch (e) {}
   }
-  function applyFarmPatch(patch, hybrid) {
-    var s = F.state, plot = patch.plot, current = s && s.plots[plot.idx];
-    if (!current || current.crop !== plot.crop) return false;
+  function applyFarmPatch(s, patch, hybrid) {
+    var plot = patch.plot, current = s && s.plots[plot.idx];
+    if (!current) return false;
     if (patch.kind === "water") {
-      if (current.planted !== plot.planted) return false;
+      if (current.crop !== plot.crop || current.planted !== plot.planted) return false;
       s.plots[plot.idx] = Object.assign({}, current, plot);
       s.water = patch.water;
     } else if (patch.kind === "harvest") {
       s.plots[plot.idx] = plot;
       if (patch.dust != null) s.dust = patch.dust;
       if (patch.barn) {
-        var crop = barnOf(patch.barn.strain);
+        var crop = s.barn.find(function (it) { return it.strain === patch.barn.strain; });
         if (crop) crop.count = patch.barn.count;
         else s.barn.push(patch.barn);
         Object.assign(s.products, patch.products);
@@ -5239,12 +5253,12 @@
         }
       }
       patch.seeds.forEach(function (seed) {
-        var item = bagOf(seed.strain);
+        var item = s.inv.find(function (it) { return it.strain === seed.strain; });
         if (item) Object.assign(item, seed);
         else s.inv.push(seed);
       });
     } else {
-      var seed = patch.seed, item = bagOf(seed.strain);
+      var seed = patch.seed, item = s.inv.find(function (it) { return it.strain === seed.strain; });
       if (item) Object.assign(item, seed);
       else if (seed.count) s.inv.push(seed);
       s.inv = s.inv.filter(function (it) { return it.count > 0; });
@@ -5254,8 +5268,19 @@
         return mark.idx !== plot.idx || ["wild", "g2", "gseed", "gcross", "oddfresh"].indexOf(mark.kind) < 0;
       });
     }
+    if (patch.honey) {
+      s.hive = patch.honey.hive;
+      Object.assign(s.products, patch.honey.products);
+      s.plots = s.plots.map(function (p) {
+        var honey = patch.honey.plots[p.idx];
+        if (!p.honey && !honey) return p;
+        var next = Object.assign({}, p);
+        if (honey && honey.planted === p.planted) next.honey = honey.timer;
+        else delete next.honey;
+        return next;
+      });
+    }
     s.now = patch.now;
-    setFarm(s, true);
     return true;
   }
   function setFarm(st, compact) {
@@ -5288,9 +5313,8 @@
       show("farm");
       renderFarm();
       farmLoop(); farmAnim();
-      return loadFarm().then(function (st) {
-        if (F.state === st && document.body.dataset.screen === "farm") { showNotice(); maybeShowBreeding(); slimeRaid(); }
-      }).catch(function () {});
+      showNotice(); maybeShowBreeding(); slimeRaid();
+      return Promise.resolve(F.state);
     }
     var revision = farmRevision, canApply = !F.pending, loading = $("farm-loading");
     loading.hidden = false;

@@ -164,6 +164,12 @@ DROP TRIGGER IF EXISTS g_events_daypts;
 -- накопленное время в играх (2026-11-18, строчка «всего в игре» на карточке бота /gametime): действия старше 30 дней удаляются,
 -- поэтому завершённые сутки складываются сюда. sec — секунды за сутки до upto (номер суток по Минску, не включая), since — первое действие.
 CREATE TABLE IF NOT EXISTS g_playtime (user INTEGER PRIMARY KEY, sec INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS g_play_estimates (
+  user INTEGER NOT NULL,
+  cutoff INTEGER NOT NULL,
+  summary TEXT NOT NULL,
+  PRIMARY KEY (user, cutoff)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS g_play_slice (user INTEGER NOT NULL, at INTEGER NOT NULL, sec INTEGER NOT NULL, game TEXT NOT NULL, PRIMARY KEY (user, at));
 CREATE INDEX IF NOT EXISTS g_play_slice_at ON g_play_slice (at);
 -- Переход произошёл при публикации клиента, а не в полночь дня первой миграции.

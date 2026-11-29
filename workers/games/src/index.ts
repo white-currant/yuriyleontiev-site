@@ -394,6 +394,52 @@ function playDays(ev: any[][], slices: any[][], day0: number, n: number) {
   return { days, hours, games: Object.values(games).sort((a, b) => b.sec - a.sec) };
 }
 
+type PlayWeek = ReturnType<typeof playDays>;
+type EstimatedDay = PlayWeek & { day: number; first: number };
+
+async function playEstimates(uid: number, day0: number, trackedAt: number): Promise<EstimatedDay[]> {
+  if (!Number.isFinite(trackedAt) || dayStart(day0) >= trackedAt) return [];
+  const [stored] = await q("SELECT summary FROM g_play_estimates WHERE user = ? AND cutoff = ?", [uid, trackedAt]);
+  if (stored) return JSON.parse(stored[0]);
+
+  // Только дни, которые могут ещё попасть в недельную карточку после перехода на замеры.
+  const rows = await scoreActivity(uid, dayStart(playDay(trackedAt) - 6), trackedAt);
+  const byDay = new Map<number, any[][]>();
+  for (const event of rows) {
+    const day = playDay(Number(event[0]));
+    const events = byDay.get(day) ?? [];
+    events.push(event);
+    byDay.set(day, events);
+  }
+  const summary = Array.from(byDay, ([day, events]) => ({
+    day, first: Number(events[0][0]), ...playDays(events, [], day, 1),
+  }));
+  await q("INSERT OR IGNORE INTO g_play_estimates (user, cutoff, summary) VALUES (?, ?, ?)",
+    [uid, trackedAt, JSON.stringify(summary)]);
+  return summary;
+}
+
+function addPlayEstimates(week: PlayWeek, estimates: EstimatedDay[], day0: number) {
+  if (!estimates.length) return;
+  const games = new Map<string, PlayWeek["games"][number]>();
+  function addGame(game: PlayWeek["games"][number]) {
+    const total = games.get(game.name);
+    if (total) { total.sec += game.sec; total.acts += game.acts; }
+    else games.set(game.name, { ...game });
+  }
+  for (const estimate of estimates) {
+    const day = week.days[estimate.day - day0];
+    if (!day) continue;
+    const [old] = estimate.days;
+    day.sec += old.sec; day.acts += old.acts; day.visits += old.visits; day.estimated = old.estimated;
+    for (const [game, sec] of Object.entries(old.by)) day.by[game] = (day.by[game] || 0) + sec;
+    estimate.hours.forEach((sec, hour) => { week.hours[hour] += sec; });
+    estimate.games.forEach(addGame);
+  }
+  week.games.forEach(addGame);
+  week.games = Array.from(games.values()).sort((a, b) => b.sec - a.sec);
+}
+
 // Складываем в g_playtime только дни до вчерашнего: пересекающий полночь интервал мог прийти утром.
 let FOLD_DAY = 0;
 async function foldPlay(uid: number, until: number, trackedAt: number) {
@@ -557,14 +603,19 @@ async function handle(req: Request, env: any): Promise<Response> {
       const uid = Number(url.searchParams.get("user") || 0), today = playDay(now()), day0 = today - 6;
       const from = dayStart(day0), until = dayStart(today + 1);
       const trackedAt = await playCutover();
-      const [ev, slices, all] = await Promise.all([
-        scoreActivity(uid, from, Math.min(until, trackedAt)),
+      const useEstimates = trackedAt <= now();
+      const [estimates, ev, slices, all] = await Promise.all([
+        useEstimates ? playEstimates(uid, day0, trackedAt) : [],
+        useEstimates ? [] : scoreActivity(uid, from, Math.min(until, trackedAt)),
         playSlices(uid, Math.max(from, trackedAt), until),
         foldPlay(uid, today - 1, trackedAt),
       ]);
       const week = playDays(ev, slices, day0, 7);
+      addPlayEstimates(week, estimates, day0);
       const recent = week.days.slice(Math.max(0, all.upto - day0)).reduce((sum, d) => sum + d.sec, 0);
-      const total = all.sec + recent, since = all.since || firstPlayAt(ev, slices, from, until);
+      const total = all.sec + recent;
+      const firstEstimate = estimates.find((estimate) => estimate.day >= day0)?.first;
+      const since = all.since || firstEstimate || firstPlayAt(ev, slices, from, until);
       return json({ ...week, total, since, includes_estimate: week.days.slice(0, -1).some((d) => d.estimated) });
     }
     if (req.method === "GET" && url.pathname === "/bot/weather") return json(farm.weatherView(now()));   // для объявлений бота в чате
@@ -574,7 +625,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     }
     if (req.method === "POST" && url.pathname === "/bot/forget") {
       const uid = Number((await req.json()).user);
-      for (const t of ["g_users", "g_profiles", "g_links", "g_events", "g_rounds", "g_items", "g_refs", "g_daypts", "g_playtime", "g_play_slice", "f_action_rate", "f_play_session", "f_browser_check", "f_farm_check_state", "f_farm_action_log", "f_farm_watch_log"]) await q(`DELETE FROM ${t} WHERE user = ?`, [uid]);
+      for (const t of ["g_users", "g_profiles", "g_links", "g_events", "g_rounds", "g_items", "g_refs", "g_daypts", "g_playtime", "g_play_estimates", "g_play_slice", "f_action_rate", "f_play_session", "f_browser_check", "f_farm_check_state", "f_farm_action_log", "f_farm_watch_log"]) await q(`DELETE FROM ${t} WHERE user = ?`, [uid]);
       await farm.forgetFarm(uid);
       return json({ ok: true });
     }
