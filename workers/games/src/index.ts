@@ -325,6 +325,7 @@ const PLAY_GAMES = new Map([
   ["farm", "Лунная ферма"],
   ["dungeon", "Подземелье"],
   ["guess", "Угадай трек"],
+  ["planets", "Звёздные владения"],
 ]);
 const PLAY_MAX_SECONDS = 25;
 const playDay = (at: number) => Math.floor((at + TZ_SHIFT) / 86400);

@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611291535";
+    var BUILD = "202611291625";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -1378,6 +1378,7 @@
   function playGameFor(id) {
     if (id === "home") return "guild";
     if (id === "game") return "guess";
+    if (id === "planets") return "planets";
     return id.indexOf("farm") === 0 ? "farm" : "";
   }
   setInterval(function () { playFlush(false); }, 15000);
