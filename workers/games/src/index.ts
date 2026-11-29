@@ -327,7 +327,7 @@ const PLAY_GAMES = new Map([
   ["guess", "Угадай трек"],
   ["planets", "Звёздные владения"],
 ]);
-const PLAY_MAX_SECONDS = 25;
+const PLAY_MAX_SECONDS = 90; // минута накопления плюс запас на задержку таймера
 const playDay = (at: number) => Math.floor((at + TZ_SHIFT) / 86400);
 const dayStart = (day: number) => day * 86400 - TZ_SHIFT;
 async function recordPlay(uid: number, mode: string, seconds: unknown) {
@@ -500,7 +500,11 @@ async function handle(req: Request, env: any): Promise<Response> {
       for (const p of body.profiles || []) {
         await q(`INSERT INTO g_profiles (user, name, points, karma, title, next, place, updated, avatar) VALUES (?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(user) DO UPDATE SET name=excluded.name, points=excluded.points, karma=excluded.karma,
-                 title=excluded.title, next=excluded.next, place=excluded.place, updated=excluded.updated, avatar=excluded.avatar`,
+                 title=excluded.title, next=excluded.next, place=excluded.place, updated=excluded.updated, avatar=excluded.avatar
+                 WHERE g_profiles.name IS NOT excluded.name OR g_profiles.points IS NOT excluded.points
+                    OR g_profiles.karma IS NOT excluded.karma OR g_profiles.title IS NOT excluded.title
+                    OR g_profiles.next IS NOT excluded.next OR g_profiles.place IS NOT excluded.place
+                    OR g_profiles.avatar IS NOT excluded.avatar`,
                 [p.user, p.name, p.points, p.karma, p.title, p.next, p.place, now(), /^[0-9a-f]{16,40}$/.test(p.avatar || "") ? p.avatar : null]);
       }
       if (body.owner) {

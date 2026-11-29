@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611291644";
+    var BUILD = "202611291953";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -1365,7 +1365,7 @@
     if (elapsed > 25000) { playCarry = 0; return; }
     playCarry += elapsed;
     var seconds = Math.floor(playCarry / 1000);
-    if (!seconds) return;
+    if (!seconds || (!keepalive && seconds < 60)) return;
     playCarry -= seconds * 1000;
     call("/api/playtime", { game: playScreen, seconds: seconds }, keepalive).catch(function () {});
   }
