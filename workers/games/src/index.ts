@@ -468,7 +468,7 @@ function firstPlayAt(ev: any[][], slices: any[][], from: number, until: number) 
 
 const FARM_ACTIONS = new Set(["plant", "water", "harvest", "dig", "fill", "fertilize", "gemdust", "crater", "coal"]
   .map((action) => "/api/farm/" + action));
-const FARM_PAUSE_ALLOWED = new Set(["/api/farm", ...FARM_ACTIONS, ...["sell", "seed-dust", "chest", "leave"].map((action) => "/api/farm/" + action)]);
+const FARM_PAUSE_ALLOWED = new Set(["/api/farm", "/api/farm/storage", ...FARM_ACTIONS, ...["sell", "seed-dust", "chest", "leave"].map((action) => "/api/farm/" + action)]);
 const FARM_ACTION_COST = 400; // Быстрая серия разрешена, постоянный поток ограничен по аккаунту.
 const FARM_ACTION_CAPACITY = 12 * FARM_ACTION_COST;
 async function allowFarmAction(uid: number) {
@@ -673,7 +673,13 @@ async function handle(req: Request, env: any): Promise<Response> {
       return json(await planets.holdings(q, Number(player[0])));
     }
     // «Лунная ферма»
-    case "/api/farm": return json(await farm.farmState(user));
+    case "/api/farm": {
+      const preferred = Array.isArray(body?.quick_seeds)
+        ? body.quick_seeds.slice(0, 48).filter((id: unknown): id is string => typeof id === "string" && /^[a-z0-9_-]{1,32}$/.test(id))
+        : undefined;
+      return json(await farm.farmState(user, preferred));
+    }
+    case "/api/farm/storage": return json(await farm.farmStorage(user, body?.parts));
     case "/api/farm/tea-prank/start": return json(await farm.startTeaPrank(user.id));
     case "/api/farm/tea-prank/finish": return json(await farm.finishTeaPrank(user.id, body.slots));
     case "/api/farm/star": return json(await farm.takeStar(user, Number(body.id)));
@@ -708,7 +714,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/farm/stoke": return json(await farm.stoke(user, String(body.slot || "oven").slice(0, 16)));
     case "/api/farm/uncook": return json(await farm.uncook(user, String(body.slot || "").slice(0, 16)));
     case "/api/farm/upgrade": return json(await farm.upgrade(user, String(body.kind || "")));
-    case "/api/farm/sell": return json(await farm.sellCrop(user, String(body?.strain || ""), Number(body?.n || 1), body?.items));
+    case "/api/farm/sell": return json(await farm.sellCrop(user, String(body?.strain || ""), Number(body?.n || 1), body?.items, body?.compact === true));
     case "/api/farm/gifts": return json(await farm.openGifts(user));
     case "/api/farm/neighbors": return json(await farm.neighbors(user, await hiddenIds()));
     case "/api/farm/feed":
@@ -721,7 +727,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/farm/shell": return json(await farm.dustShell(user));
     case "/api/farm/decor": return json(await farm.setDecor(user, String(body.slot || ""), String(body.item || ""), body.on !== false));
     case "/api/farm/fertilize": return json(await farm.fertilize(user, Number(body.idx), body?.starter === true));
-    case "/api/farm/fill": return json(await farm.fill(user));
+    case "/api/farm/fill": return json(await farm.fill(user, body?.compact === true));
     case "/api/farm/book": return json(await farm.book(user));
     case "/api/farm/herbarium/strain": {
       const strain = await farm.herbariumStrain(body?.id, await hiddenIds());
@@ -742,7 +748,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/dg/drink": return json(await farm.dgDrink(user, String(body.item || "").slice(0, 80)));
     case "/api/dg/brew": return json(await farm.dgBrew(user, Number(body.n) || 1));
     case "/api/farm/market": return json(await farm.market(user, await hiddenIds(), body?.strain, body?.seed_page, body?.category));
-    case "/api/farm/seeds": return json(await farm.buySeeds(user, String(body.crop || ""), Number(body.n || 1)));
+    case "/api/farm/seeds": return json(await farm.buySeeds(user, String(body.crop || ""), Number(body.n || 1), body?.compact === true));
     case "/api/farm/list": return json(await farm.list(user, String(body.strain || ""), Number(body.delta || 0)));
     case "/api/farm/price": return json(await farm.setPrice(user, String(body.item || "").slice(0, 80), Number(body.price || 0), body.kind === "seed" ? "seed" : "item"));
     case "/api/farm/seed-dust": return json(await farm.seedsToDust(user, String(body.strain || "").slice(0, 80), Number(body.n || 1), body.from === "chest" ? "chest" : "inv"));

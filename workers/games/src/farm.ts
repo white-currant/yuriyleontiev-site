@@ -718,7 +718,77 @@ async function normFlour(uid: number) {
 }
 // Всё, что загрузка фермы читает наверняка, — одним пакетом (см. prefetch в index.ts). Тексты запросов здесь должны слово в слово
 // совпадать с теми, что ниже по ходу; разойдутся — ничего не сломается, просто этот запрос пойдёт в базу отдельно.
-function farmReads(uid: number, t: number): [string, any[]][] {
+const FARM_INV = "SELECT strain, count, listed FROM f_inv WHERE user = ? AND count > 0";
+const FARM_BARN = "SELECT strain, count FROM f_barn WHERE user = ? AND count > 0";
+const FARM_CHEST = "SELECT strain, count FROM f_chest WHERE user = ? AND count > 0";
+type FarmStoragePart = "inv" | "barn" | "chest";
+
+async function inventoryRows(uid: number, preferred?: string[]) {
+  const rows = preferred
+    ? await q(`${FARM_INV} AND count > listed LIMIT 16`, [uid])
+    : await q(FARM_INV, [uid]);
+  if (preferred?.length) {
+    const entries = await q(`${FARM_INV} AND strain IN (SELECT value FROM json_each(?))`, [uid, JSON.stringify(preferred)]);
+    rows.push(...entries.filter(([id]) => !rows.some(([known]) => known === id)));
+  }
+  return rows.map(([strain, count, listed]) => ({ strain: String(strain), count: Number(count), listed: Number(listed) }));
+}
+
+async function barnRows(uid: number, light = false) {
+  const rows = light
+    ? await q(`${FARM_BARN} AND strain IN (SELECT value FROM json_each(?))`,
+      [uid, JSON.stringify(["p:fert", ...Object.values(GEM_KINDS).map((gem) => gem.dust)])])
+    : await q(FARM_BARN, [uid]);
+  return rows.map(([strain, count]) => ({ strain: String(strain), count: Number(count) }));
+}
+
+async function chestRows(uid: number) {
+  return (await q(FARM_CHEST, [uid])).map(([strain, count]) => ({ strain: String(strain), count: Number(count) }));
+}
+
+async function seedDropsFor(uid: number, t: number, inv: Awaited<ReturnType<typeof inventoryRows>>) {
+  const recent = new Map<string, number>((await q(SEED_DROP_READ, [uid, t - SEED_DROP_SECONDS]))
+    .map(([kind, at]) => [String(kind).slice(SEED_DROP_KEY.length), Number(at) + SEED_DROP_SECONDS]));
+  return Object.fromEntries(inv.filter((it) => it.count > it.listed && recent.has(it.strain))
+    .map((it) => [it.strain, recent.get(it.strain)]));
+}
+
+async function barnCatalog(barn: Awaited<ReturnType<typeof barnRows>>) {
+  const ids = barn.map((entry) => entry.strain);
+  const crops = await strains(ids.filter((id) => !id.startsWith("p:")));
+  for (const entry of barn) {
+    const id = entry.strain, crop = crops[id], sort = sortOf(id);
+    if (crop) ids.push(...cropProductKeys(crop));
+    if (recipeOf(id) === "flour" && sort) for (const rk in RECIPES)
+      if (RECIPES[rk].needs["p:flour"]) ids.push("p:" + rk + "@" + sort);
+  }
+  return ids;
+}
+
+export async function farmStorage(u: any, requested: unknown) {
+  if (!Array.isArray(requested) || !requested.length || requested.length > 3 || requested.some((part) => !["inv", "barn", "chest"].includes(part)))
+    return { error: "Раздел не найден" };
+  const parts = new Set<FarmStoragePart>(requested);
+  const uid = u.id;
+  await ensureFarm(u);
+  if (parts.has("barn")) await normFlour(uid);
+  const [inv, barn, chest] = await Promise.all([
+    parts.has("inv") ? inventoryRows(uid) : [],
+    parts.has("barn") ? barnRows(uid) : [],
+    parts.has("chest") ? chestRows(uid) : [],
+  ]);
+  const catalog = await barnCatalog(barn);
+  return {
+    ...(parts.has("inv") ? { inv, seed_drops: await seedDropsFor(uid, now(), inv) } : {}),
+    ...(parts.has("barn") ? { barn, wet: await wetOf(uid) } : {}),
+    ...(parts.has("chest") ? { chest } : {}),
+    strains: await strains([...inv.map((entry) => entry.strain), ...chest.map((entry) => entry.strain),
+      ...catalog.filter((id) => !id.startsWith("p:")), ...catalog.map(sortOf).filter(Boolean)]),
+    products: (await productsFor(catalog)).products,
+  };
+}
+
+function farmReads(uid: number, t: number, light: boolean): [string, any[]][] {
   return [
     ["SELECT started, until FROM f_mono WHERE user = ? AND kind = 'solstice'", [uid]],
     ["SELECT at FROM f_evlog WHERE user = ? AND kind = 'odd:win' ORDER BY at DESC LIMIT 1", [uid]],
@@ -726,13 +796,13 @@ function farmReads(uid: number, t: number): [string, any[]][] {
     ["SELECT started FROM f_mono WHERE user = ? AND kind = 'moss' AND until <= ?", [uid, t]],
     [PLOT_EVENTS_SQL, [uid]],
     ["SELECT dust, unlocked, pub, water FROM f_farms WHERE user = ?", [uid]],
-    ["SELECT strain, count, listed FROM f_inv WHERE user = ? AND count > 0", [uid]],
+    ...(!light ? [[FARM_INV, [uid]] as [string, any[]]] : []),
     [SEED_DROP_READ, [uid, t - SEED_DROP_SECONDS]],
     ["SELECT from_name, dust FROM f_gifts WHERE to_user = ? AND opened = 0 ORDER BY id LIMIT 20", [uid]],
     ["SELECT buyer_name, strain, price FROM f_sales WHERE seller = ? AND seen = 0 ORDER BY id LIMIT 20", [uid]],
-    ["SELECT strain, count FROM f_barn WHERE user = ? AND count > 0", [uid]],
+    ...(!light ? [[FARM_BARN, [uid]] as [string, any[]]] : []),
     ["SELECT item, listed FROM f_stall WHERE user = ? AND listed > 0", [uid]],
-    ["SELECT strain, count FROM f_chest WHERE user = ? AND count > 0", [uid]],
+    ...(!light ? [[FARM_CHEST, [uid]] as [string, any[]]] : []),
     ["SELECT kind FROM f_builds WHERE user = ?", [uid]],
     ["SELECT j.kind, j.recipe, j.n, j.started, j.ready, EXISTS(SELECT 1 FROM f_jobtake t WHERE t.user = j.user AND t.slot = j.kind) FROM f_jobs j WHERE j.user = ?", [uid]],
     ["SELECT kind, level FROM f_levels WHERE user = ?", [uid]],
@@ -879,42 +949,35 @@ export async function finishTeaPrank(uid: number, slots: unknown) {
   return teaPrank(uid);
 }
 
-export async function farmState(u: any) {
+export async function farmState(u: any, preferred?: string[]) {
+  if (Number(u.id) === TEA_PRANK_PLAYER) preferred = undefined; // розыгрыш использует слоты полного инвентаря
   // первым в пакете — «завести ферму, если её нет» (то же, что ensureFarm); новичку следом — стартовый мешок
   const pub0 = [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, "0")).join(""), t0 = now();
   const started = breedingStart, eventRead = started > 0 && t0 >= started;
-  const reads = farmReads(u.id, t0);
+  const reads = farmReads(u.id, t0, !!preferred);
   if (eventRead) reads.push([BREEDING_PROGRESS_SQL, [u.id, started]]);
   let pre: any[][][] | null = null;
   try { pre = await prefetch([["INSERT OR IGNORE INTO f_farms (user, pub, created, unlocked) VALUES (?, ?, ?, 3) RETURNING 1", [u.id, pub0, t0]], ...reads]); }
   catch (e) { console.error("prefetch", e); preClear(); await ensureFarm(u); }      // пакет не прошёл — грузим по-старому, по одному запросу
   if (pre && pre[0].length) await DB.batch(STARTER.map(([k, n]) => DB.prepare("INSERT OR IGNORE INTO f_inv (user, strain, count, listed) VALUES (?, ?, ?, 0)").bind(u.id, k, n)));
-  try { return await farmState1(u, t0, started, eventRead ? pre?.at(-1) : undefined); } finally { preClear(); }
+  try { return await farmState1(u, t0, started, eventRead ? pre?.at(-1) : undefined, preferred); } finally { preClear(); }
 }
-async function farmState1(u: any, t: number, started: number, eventRows?: any[][]) {
-  await normFlour(u.id);
+async function farmState1(u: any, t: number, started: number, eventRows?: any[][], preferred?: string[]) {
+  if (!preferred) await normFlour(u.id);
   await mythTick(u.id); await mossEnd(u.id);
   const EVS = await plotEvents(u.id), HON = await honeyTick(u.id, EVS) || {};
   const hive = await hiveContents(u.id);
   const [[dust, unlocked, pub, water]] = await q("SELECT dust, unlocked, pub, water FROM f_farms WHERE user = ?", [u.id]);
   const plots = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ?`, [u.id]);
   const by = new Map(plots.map((p) => [Number(p[0]), p]));
-  const inv = (await q("SELECT strain, count, listed FROM f_inv WHERE user = ? AND count > 0", [u.id]))
-    .map(([strain, count, listed]) => ({ strain, count: Number(count), listed: Number(listed) }));
-  const recentDrops = new Map<string, number>((await q(SEED_DROP_READ, [u.id, t - SEED_DROP_SECONDS]))
-    .map(([kind, at]) => [String(kind).slice(SEED_DROP_KEY.length), Number(at) + SEED_DROP_SECONDS]));
-  const seedDrops = Object.fromEntries(inv.filter((it) => it.count > it.listed && recentDrops.has(it.strain))
-    .map((it) => [it.strain, recentDrops.get(it.strain)]));
+  const inv = await inventoryRows(u.id, preferred);
+  const seedDrops = await seedDropsFor(u.id, t, inv);
   const gifts = await q("SELECT from_name, dust FROM f_gifts WHERE to_user = ? AND opened = 0 ORDER BY id LIMIT 20", [u.id]);
   const sales = await q("SELECT buyer_name, strain, price FROM f_sales WHERE seller = ? AND seen = 0 ORDER BY id LIMIT 20", [u.id]);
-  const barn = (await q("SELECT strain, count FROM f_barn WHERE user = ? AND count > 0", [u.id])).map(([strain, count]) => ({ strain, count: Number(count) }));
+  const barn = await barnRows(u.id, !!preferred);
   const stall = (await q("SELECT item, listed FROM f_stall WHERE user = ? AND listed > 0", [u.id])).map(([item, listed]) => ({ item: String(item), listed: Number(listed) }));
-  const chest = (await q("SELECT strain, count FROM f_chest WHERE user = ? AND count > 0", [u.id])).map(([strain, count]) => ({ strain: String(strain), count: Number(count) }));
-  const bs = [...barn.map((b) => b.strain), ...stall.map((x) => x.item), ...hive.map((x) => x.item), ...Object.values(HON).map((h: any) => h.item)];
-  const bss = await strains(barn.map((b) => String(b.strain)).filter((x) => !x.startsWith("p:")));   // что можно приготовить из амбара — с ценой и сортом
-  for (const b of barn) { const id = String(b.strain), g = bss[id];
-    if (g) bs.push(...cropProductKeys(g));
-    if (recipeOf(id) === "flour" && sortOf(id)) for (const rk in RECIPES) if (RECIPES[rk].needs["p:flour"]) bs.push("p:" + rk + "@" + sortOf(id)); }
+  const chest = preferred ? [] : await chestRows(u.id);
+  const bs = [...await barnCatalog(barn), ...stall.map((x) => x.item), ...hive.map((x) => x.item), ...Object.values(HON).map((h) => h.item)];
   const FER: Record<number, { n: number; c: number }> = {};    // удобрение на текущих посадках
   for (const [i, n, pl, c] of await q("SELECT idx, n, planted, credit FROM f_fert WHERE user = ?", [u.id])) if (by.get(Number(i)) && Number(by.get(Number(i))[2]) === Number(pl)) FER[Number(i)] = { n: Number(n), c: Number(c) };
   const kit = await kitchenOf(u.id);                           // один раз на запрос: раньше постройки, работы и уровни читались дважды, а работы — трижды
@@ -922,6 +985,7 @@ async function farmState1(u: any, t: number, started: number, eventRows?: any[][
   const breeding = await breedingState(u.id, now(), started, eventRows);
   return {
     ...breeding,
+    ...(preferred ? { storage_partial: ["inv", "barn", "chest"] } : {}),
     chicken_pen,
     ...(Number(u.id) === TEA_PRANK_PLAYER ? { tea_prank: await teaPrank(u.id) } : {}),
     dust: Number(dust), unlocked: Number(unlocked), max: PLOTS_MAX, pub, water: Number(water), can_max: CAN_MAX, dry_limit: DRY_LIMIT,
@@ -932,7 +996,7 @@ async function farmState1(u: any, t: number, started: number, eventRows?: any[][
     ...kit, ...(await decorView(u.id)), recipes: RECIPES, satmap: satMap(), products: (await productsFor([...bs, ...kit.jobs.map((j: any) => "p:" + j.recipe)])).products, build_list: BUILDS,
     bonuses: BONUSES, rain_until: await rainUntil(), now: now(), weather: weatherView(now()), wanderer: await metWanderer(u.id, await wandererView(u.id)), notice: await noticeFor(u.id), showers: showersIn(now() - 3 * DAY, now() + DAY),
     slimes: !dgOpen() && (await q("SELECT 1 FROM f_evlog WHERE user = ? AND kind = 'promo:slimes'", [u.id])).length > 0,   // только до открытия подземелья (его решение: после 00:00 не запускать)   // нашествие слизней (промо подземелья, 2026-11-20)
-    inv, seed_drops: seedDrops, barn, stall, chest, hive, shells: Number((await q("SELECT count FROM f_shell WHERE user = ?", [u.id]))[0]?.[0] || 0), shell_dust: SHELL_DUST, wet: await wetOf(u.id), seed_dust: SEED_DUST, stall_markup: STALL_MARKUP, prices: await ownPrices(u.id), price_range: [PRICE_LO, PRICE_HI], gifts: gifts.map((g) => ({ from: g[0], dust: Number(g[1]) })),
+    inv, seed_drops: seedDrops, barn, stall, chest, hive, shells: Number((await q("SELECT count FROM f_shell WHERE user = ?", [u.id]))[0]?.[0] || 0), shell_dust: SHELL_DUST, wet: preferred ? [] : await wetOf(u.id), seed_dust: SEED_DUST, stall_markup: STALL_MARKUP, prices: await ownPrices(u.id), price_range: [PRICE_LO, PRICE_HI], gifts: gifts.map((g) => ({ from: g[0], dust: Number(g[1]) })),
     sales: sales.map(([buyer, strain, price]) => ({ buyer, strain, price: Number(price) })), ...(await monoView(u.id)), feed_top: await feedTop(u.id),
     orders: await ordersOf(u.id, kit.builds),
   };
@@ -1111,20 +1175,29 @@ async function buyAnomaly(u: any, expectedPrice?: number) {
 }
 
 // «Семенная лавка станции»: базовые семена в мешок за пыль
-export async function buySeeds(u: any, crop: string, n: number) {
+export async function buySeeds(u: any, crop: string, n: number, compact = false) {
   const c = CROPS[crop], k = Math.max(1, Math.min(20, Math.round(n) || 1));
   if (!c || c.hidden) return { error: "Таких семян в лавке станции нет" };
   await ensureFarm(u);
   const cost = (c.cost || 0) * k;
-  if (!(await q("UPDATE f_farms SET dust_context = ?, dust = dust - ? WHERE user = ? AND dust >= ? RETURNING 1", [dustContext("buy_seed_from_station", { item: crop, quantity: k }), cost, u.id, cost])).length)
-    return { error: "Не хватает звёздной пыли" };
-  await q(`INSERT INTO f_inv (user, strain, count, listed) VALUES (?, ?, ?, 0) ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count`, [u.id, crop, k]);
+  const [paid, seeds] = await DB.batch([
+    DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust - ? WHERE user = ? AND dust >= ? RETURNING dust")
+      .bind(dustContext("buy_seed_from_station", { item: crop, quantity: k }), cost, u.id, cost),
+    DB.prepare(`INSERT INTO f_inv (user, strain, count, listed)
+      SELECT ?, ?, ?, 0 WHERE changes() = 1
+      ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count RETURNING strain, count, listed`)
+      .bind(u.id, crop, k),
+  ]);
+  if (!paid.results?.length) return { error: "Не хватает звёздной пыли" };
+  if (compact) return { bought: k, farm_patch: { kind: "balance", dust: Number(paid.results[0].dust),
+    seed: seeds.results[0], now: now() } };
   return { bought: k, farm: await farmState(u) };
 }
 
-export async function fill(u: any) {
+export async function fill(u: any, compact = false) {
   await ensureFarm(u);
   await q("UPDATE f_farms SET water = ? WHERE user = ?", [CAN_MAX, u.id]);
+  if (compact) return { farm_patch: { kind: "balance", water: CAN_MAX, now: now() } };
   return { farm: await farmState(u) };
 }
 
@@ -1332,7 +1405,7 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
 }
 
 // амбар → звёздная пыль: s.dust за штуку. strain = "*" — продать всё.
-export async function sellCrop(u: any, strain: string, n: number, items?: unknown) {
+export async function sellCrop(u: any, strain: string, n: number, items?: unknown, compact = false) {
   const quantities = new Map<string, number>();
   if (items !== undefined) {
     if (!Array.isArray(items) || !items.length) return { error: "Выбери предметы для распыления" };
@@ -1346,9 +1419,9 @@ export async function sellCrop(u: any, strain: string, n: number, items?: unknow
   await ensureFarm(u);
   const bulk = quantities.size > 0, all = !bulk && strain === "*";
   const rows = bulk
-    ? await q(`SELECT f_barn.strain, f_barn.count FROM f_barn
-      JOIN json_each(?) AS selection ON f_barn.strain = selection.value
-      WHERE user = ? AND count > 0`, [JSON.stringify([...quantities.keys()]), u.id])
+    ? await q(`SELECT b.strain, b.count FROM json_each(?) AS selection
+      CROSS JOIN f_barn AS b ON b.user = ? AND b.strain = selection.value
+      WHERE b.count > 0`, [JSON.stringify([...quantities.keys()]), u.id])
     : all
       ? await q("SELECT strain, count FROM f_barn WHERE user = ? AND count > 0", [u.id])
       : await q("SELECT strain, count FROM f_barn WHERE user = ? AND strain = ? AND count > 0", [u.id, strain]);
@@ -1374,19 +1447,26 @@ export async function sellCrop(u: any, strain: string, n: number, items?: unknow
   }
   if (!sold) return { error: "В амбаре этого нет" };
   const selection = JSON.stringify(converted);
-  const [credit] = await DB.batch([
+  const [credit, remaining] = await DB.batch([
     DB.prepare(`UPDATE f_farms SET dust_context = ?, dust = dust + ? WHERE user = ?
       AND NOT EXISTS (
         SELECT 1 FROM json_each(?) AS selected
         LEFT JOIN f_barn AS b ON b.user = f_farms.user AND b.strain = json_extract(selected.value, '$.item')
         WHERE COALESCE(b.count, 0) < json_extract(selected.value, '$.quantity')
-      ) RETURNING 1`).bind(dustContext("barn_to_dust", { items: converted }), got, u.id, selection),
-    DB.prepare(`UPDATE f_barn SET count = f_barn.count - json_extract(selected.value, '$.quantity')
-      FROM json_each(?) AS selected
-      WHERE f_barn.user = ? AND f_barn.strain = json_extract(selected.value, '$.item') AND changes() = 1`)
+      ) RETURNING dust`).bind(dustContext("barn_to_dust", { items: converted }), got, u.id, selection),
+    DB.prepare(`WITH picked AS MATERIALIZED (
+        SELECT b.rowid AS target, json_extract(selected.value, '$.quantity') AS quantity
+        FROM json_each(?) AS selected
+        CROSS JOIN f_barn AS b ON b.user = ? AND b.strain = json_extract(selected.value, '$.item')
+      )
+      UPDATE f_barn SET count = count - (SELECT quantity FROM picked WHERE target = f_barn.rowid)
+      WHERE rowid IN (SELECT target FROM picked) AND changes() = 1 RETURNING strain, count`)
       .bind(selection, u.id),
   ]);
   if (!credit.results?.length) return changed;
+  if (compact) return { sold, dust: got, farm_patch: {
+    kind: "barn", dust: Number(credit.results[0].dust), counts: remaining.results, now: now(),
+  } };
   return { sold, dust: got, farm: await farmState(u) };
 }
 

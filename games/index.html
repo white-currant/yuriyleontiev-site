@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611292130";
+    var BUILD = "202611292150";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -3736,6 +3736,7 @@
     return (wanderBand.url = cv.el.toDataURL());
   }
   function wandererSheet() {
+    if (missingStorage(["barn"]).length) return openFarmStorage(["barn"], wandererSheet);
     var s = F.state, w = s.wanderer; if (!w) return toast("Странник ушёл");
     var priceOf = function (g) { return g.price; };              // цена камня не меняется от покупки к покупке (его решение 2026-11-16); травяной дороже
     sheet(function (sh, close) {
@@ -4061,22 +4062,75 @@
     farmReplies = [];
     farmNeedsReload = false;
     if (reload) loadFarm().catch(function () {});
-    else if (state && changed) setFarm(state, !full);
+    else if (state && changed) {
+      setFarm(state, !full);
+      checkFarmSummary();
+    }
   }
-  function loadFarm(entering) {
+  function quickSeeds() {
+    var groups = F.state ? groupItems().slice(0, 4) : [];
+    var shown = groups.map(function (g) { return g.key; }).concat(groups.flatMap(function (g) { return g.ids; }));
+    var remembered = [];
+    try { remembered = JSON.parse(localStorage.getItem("farm-quick-seeds") || "[]"); } catch (e) {}
+    return Array.from(new Set([F.sel].concat(shown, Array.isArray(remembered) ? remembered : [], seedOrder().slice(0, 48))))
+      .filter(function (id) { return typeof id === "string" && !isTool(id); }).slice(0, 48);
+  }
+  var farmCheck = null;
+  function loadFarm(entering, light) {
     var revision = farmRevision, canApply = !F.pending, session = farmSession;
-    return call("/api/farm").then(function (st) {
+    return call("/api/farm", entering || light ? { quick_seeds: quickSeeds() } : {}).then(function (st) {
       if (!entering && canApply && !F.pending && revision === farmRevision && session === farmSession) setFarm(st);
       return st;
     });
+  }
+  function checkFarmSummary() {
+    if (farmCheck || !farmSession || Date.now() - farmSnapshotAt < 180000 ||
+        document.body.dataset.screen !== "farm" || document.querySelector(".sheet-wrap,.thanks-wrap")) return;
+    farmCheck = loadFarm(false, true).catch(function () {}).finally(function () { farmCheck = null; });
+  }
+  var storageRequests = new Map();
+  function missingStorage(parts) {
+    var missing = F.state && F.state.storage_partial || [];
+    return parts.filter(function (part) { return missing.indexOf(part) >= 0; });
+  }
+  function openFarmStorage(parts, open) {
+    var screen = document.body.dataset.screen, session = farmSession;
+    var key = screen + ":" + parts.join(",");
+    if (storageRequests.has(key)) return storageRequests.get(key);
+    function current() { return farmSession === session && document.body.dataset.screen === screen; }
+    function fetchMissing() {
+      if (!current()) return;
+      var needs = missingStorage(parts), revision = farmRevision, state = F.state;
+      if (!needs.length) return open();
+      if (F.pending) return farmWrites.then(fetchMissing);
+      return call("/api/farm/storage", { parts: needs }).then(function (data) {
+        if (!current()) return;
+        if (revision !== farmRevision || state !== F.state || F.pending) return fetchMissing();
+        if (data.error || needs.some(function (part) { return !Array.isArray(data[part]); }))
+          throw new Error(data.error || "Сервер не вернул запрошенный раздел");
+        needs.forEach(function (part) { state[part] = data[part]; });
+        if (data.seed_drops) state.seed_drops = data.seed_drops;
+        if (data.wet) state.wet = data.wet;
+        Object.assign(state.strains, data.strains);
+        Object.assign(state.products, data.products);
+        state.storage_partial = state.storage_partial.filter(function (part) { return needs.indexOf(part) < 0; });
+        renderFarm();
+        return open();
+      });
+    }
+    var pending = Promise.resolve().then(fetchMissing).catch(function (err) {
+      if (current()) toast("Не получилось загрузить вещи: " + err.message);
+    }).finally(function () { storageRequests.delete(key); });
+    storageRequests.set(key, pending);
+    return pending;
   }
   var farmSession = null, farmOpening = null;
   function leaveFarm() { farmSession = null; }
   window.addEventListener("pagehide", leaveFarm);
   function farmCall(path, body) {
     // Короткие ответы применяем по порядку после очереди, сохраняя мгновенный отклик на нажатия.
-    if (F.state && Date.now() - farmSnapshotAt < 60000 && !F.state.mono
-        && (path === "/api/farm/plant" || path === "/api/farm/water" || path === "/api/farm/harvest")) {
+    if (F.state && (path === "/api/farm/sell" || path === "/api/farm/fill" || path === "/api/farm/seeds" ||
+        (!F.state.mono && (path === "/api/farm/plant" || path === "/api/farm/water" || path === "/api/farm/harvest")))) {
       body = Object.assign({}, body, { compact: true });
     }
     F.pending++;
@@ -4981,7 +5035,7 @@
       hs.appendChild(el("span", "lbl water", "книги")); hs.onclick = function () { haptic("light"); farmBooks(); }; box.appendChild(hs);
       var bn = document.createElement("button"); bn.type = "button"; bn.className = "plot well barn";            // амбар: собранный урожай
       bn.style.left = 76 / FW * 100 + "%"; bn.style.top = 26 / FH * 100 + "%"; bn.style.width = 44 / FW * 100 + "%"; bn.style.height = 36 / FH * 100 + "%";
-      var nb = barnItems().reduce(function (a, it) { return a + it.count; }, 0), hb = hasBuild(F.state, "barn");
+      var nb = missingStorage(["barn"]).length ? 0 : barnItems().reduce(function (a, it) { return a + it.count; }, 0), hb = hasBuild(F.state, "barn");
       var blbl = el("span", "lbl water", !hb ? "амбар" : nb ? "амбар · " + nb : "амбар"); blbl.id = "barnlbl"; blbl.dataset.text = blbl.textContent; blbl.dataset.built = hb ? "1" : ""; if (hb && barnCursed()) blbl.textContent = "не открывай";
       bn.appendChild(blbl);
       bn.onclick = function () { haptic("light"); if (hb) barnSheet(); else kitchenSheet("barn"); }; box.appendChild(bn);
@@ -5230,6 +5284,27 @@
     F.evSeen = nk; try { localStorage.setItem("farm_evseen", JSON.stringify(nk)); } catch (e) {}
   }
   function applyFarmPatch(s, patch, hybrid) {
+    if (!s) return false;
+    if (patch.kind === "barn") {
+      var byStrain = new Map(patch.counts.map(function (item) { return [item.strain, item.count]; }));
+      s.barn = s.barn.map(function (item) {
+        return byStrain.has(item.strain) ? { strain: item.strain, count: byStrain.get(item.strain) } : item;
+      }).filter(function (item) { return item.count > 0; });
+      s.dust = patch.dust;
+      s.now = patch.now;
+      return true;
+    }
+    if (patch.kind === "balance") {
+      if (patch.water != null) s.water = patch.water;
+      if (patch.dust != null) s.dust = patch.dust;
+      if (patch.seed) {
+        var seedRow = s.inv.find(function (row) { return row.strain === patch.seed.strain; });
+        if (seedRow) Object.assign(seedRow, patch.seed);
+        else s.inv.push(patch.seed);
+      }
+      s.now = patch.now;
+      return true;
+    }
     var plot = patch.plot, current = s && s.plots[plot.idx];
     if (!current) return false;
     if (patch.kind === "water") {
@@ -5694,6 +5769,7 @@
 
   // посадка — всегда из мешка; не хватает — «Семенная лавка станции»
   function plantSheet(pl) {
+    if (missingStorage(["inv"]).length) return openFarmStorage(["inv"], function () { return plantSheet(pl); });
     var s = F.state;
     sheet(function (sh, close) {
       sh.appendChild(el("h3", "", "Что посадить?")); sh.appendChild(el("div", "sub", "Семена из твоего инвентаря. После посадки грядку нужно полить."));
@@ -5985,15 +6061,24 @@
     var cv = el("canvas", "pix");
     if (key === "can") { canIcon(cv, !s.water); b.setAttribute("aria-label", "Лейка"); b.appendChild(cv); b.appendChild(el("span", "n", s.water + "/" + s.can_max)); }
     else {
-      var st = s.strains[key], it = bagOf(key), grp = groupOf(key); cropIcon(cv, st); b.setAttribute("aria-label", itemName(it.strain)); b.appendChild(cv);
+      var st = s.strains[key], it = bagOf(key), grp = groupOf(key), complete = !missingStorage(["inv"]).length;
+      cropIcon(cv, st); b.setAttribute("aria-label", itemName(it.strain)); b.appendChild(cv);
       if (BN_FRAMES && st.bonus) b.classList.add("bn", "bn-" + st.bonus);
-      if (key !== "anomaly") b.appendChild(el("span", "n", grp ? grp.total : freeOf(it)));   // странные семена не складываются — у каждого своя ячейка (его решение 2026-11-19)
+      if (key !== "anomaly") b.appendChild(el("span", "n", grp && complete ? grp.total : freeOf(it)));   // странные семена не складываются — у каждого своя ячейка (его решение 2026-11-19)
       if (grp ? groupFav(grp) : isFav(key)) b.appendChild(el("span", "fav", "★"));
-      if (grp && grp.ids.length > 1) b.appendChild(el("span", "vars", grp.ids.length + " " + plural(grp.ids.length, "сорт", "сорта", "сортов")));
+      if (complete && grp && grp.ids.length > 1) b.appendChild(el("span", "vars", grp.ids.length + " " + plural(grp.ids.length, "сорт", "сорта", "сортов")));
     }
     b.onclick = function () {
       if (F.dragged && Date.now() - F.dragged < 400) return;      // только что перетаскивали
-      if (F.sel === key) { if (key === "can") return canSheet(); var g2 = groupOf(key); return g2 && g2.ids.length > 1 ? variantSheet(g2.name) : seedSheet(s.strains[key]); }
+      if (F.sel === key) {
+        if (key === "can") return canSheet();
+        var details = function () {
+          if (!bagOf(key) || freeOf(bagOf(key)) <= 0) return toast("Этих семян больше нет в инвентаре");
+          var group = groupOf(key);
+          return group && group.ids.length > 1 ? variantSheet(group.name) : seedSheet(F.state.strains[key]);
+        };
+        return missingStorage(["inv"]).length ? openFarmStorage(["inv"], details) : details();
+      }
       haptic("light"); F.sel = key; if (key !== "can") F.pick[s.strains[key].name] = key; renderHotbar(); if (onPick) onPick();
     };
     return b;
@@ -6061,7 +6146,13 @@
       bar.appendChild(cup);
     });
     for (var k = shown.length; k < 4; k++) bar.appendChild(el("div", "slot empty"));
-    var more = el("button", "slot more", keys.length > 4 ? "ещё " + (keys.length - 4) : "все"); more.type = "button";
+    if (!missingStorage(["inv"]).length) {
+      var topGroups = groups.slice(0, 4), pins = topGroups.map(function (g) { return g.key; });
+      topGroups.forEach(function (g) { pins.push.apply(pins, g.ids); });
+      var saved = JSON.stringify(Array.from(new Set(pins)).slice(0, 44));
+      try { if (localStorage.getItem("farm-quick-seeds") !== saved) localStorage.setItem("farm-quick-seeds", saved); } catch (e) {}
+    }
+    var more = el("button", "slot more", !missingStorage(["inv"]).length && keys.length > 4 ? "ещё " + (keys.length - 4) : "все"); more.type = "button";
     more.onclick = function () { haptic("light"); invSheet(); }; bar.appendChild(more);
     setText($("selnote"), tea ? "Чашки можно спасти в амбаре и инвентаре." : selText());
   }
@@ -6633,6 +6724,7 @@
     box.appendChild(g);
   }
   function chestSheet() {
+    if (missingStorage(["inv", "chest"]).length) return openFarmStorage(["inv", "chest"], chestSheet);
     var s = F.state; if (!s) return;
     sheet(function (sh, close) {
       sh.appendChild(el("h3", "", "Сундук"));
@@ -6953,6 +7045,7 @@
   }
 
   function invSheet() {
+    if (missingStorage(["inv"]).length) return openFarmStorage(["inv"], invSheet);
     var s = F.state; if (!s) return;
     if (teaPrankSheet("inv")) return;
     sheet(function (sh, close) {
@@ -7056,6 +7149,7 @@
     });
   }
   function barnSheet() {
+    if (missingStorage(["barn"]).length) return openFarmStorage(["barn"], barnSheet);
     var s = F.state; if (!s) return;
     if (teaPrankSheet("barn")) return;
     if (barnCursed()) return rotBarnSheet();
@@ -7231,6 +7325,7 @@
   function orderReady(o) { return o.items.every(function (it) { return haveRecipe(it.recipe, it.grade) >= it.n; }); }
 
   function ordersSheet() {
+    if (missingStorage(["barn"]).length) return openFarmStorage(["barn"], ordersSheet);
     var s = F.state; if (!s || !s.orders) return;
     sheet(function (sh, close) {
       sh.appendChild(el("h3", "", "Магазин"));
@@ -7481,6 +7576,7 @@
     }, 1000);
   }
   function chickenSheet() {
+    if (missingStorage(["inv", "barn"]).length) return openFarmStorage(["inv", "barn"], chickenSheet);
     sheet(function (sh, close) {
       sh.appendChild(el("h3", "", "Курятник"));
       var box = el("div"), foot = el("div", "sheetfoot"), actions = el("div");
@@ -7598,6 +7694,8 @@
   }
   function kitchenSheet(kind) {
     var s = F.state; if (!s) return;
+    if ((kind === "oven" || kind === "mill") && hasBuild(s, kind) && hasBuild(s, "barn") && missingStorage(["barn"]).length)
+      return openFarmStorage(["barn"], function () { return kitchenSheet(kind); });
     var b = (s.build_list || {})[kind] || { name: kind, price: 0, max: 1 };
     var about = kind === "hive" ? "Пчёлы собирают мёд с созревших растений. Пока под грядкой идёт оранжевый таймер, растение лучше не собирать: соберёшь раньше — мёда не будет. Мёд копится в улье, его забирают в амбар. Он берёт расцветку растения, а сорт — по его цене; продаётся и идёт в печь на медовик и медовый чай." :
                 kind === "shop" ? "Жители станции заказывают здесь блюда. За заказ платят пылью больше, чем стоят эти блюда по отдельности: простой и сложный — в полтора раза, особый — вдвое. На доске три заказа: простой меняется каждые 12 часов, сложный — раз в сутки, особый — раз в двое суток." :
@@ -7821,6 +7919,13 @@
     if (focus) F.shopCat = "seed";
     F.shopTab = tab || F.shopTab; show("farm-shop");
     document.querySelectorAll("#shoptabs button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.st === F.shopTab)); });
+    if (missingStorage(["inv", "barn", "chest"]).length) {
+      $("shopview").replaceChildren(el("div", "farm-note left", "Загружаем товары…"));
+      return openFarmStorage(["inv", "barn", "chest"], function () {
+        if (F.shopTab === "buy") return loadShopOffers();
+        renderShopTab();
+      });
+    }
     if (F.shopTab === "buy") return loadShopOffers();
     renderShopTab();
   }
