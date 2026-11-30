@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611301153";
+    var BUILD = "202611301341";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -1347,8 +1347,8 @@
   }
 
   // ---------- сервер ----------
-  function call(path, body, keepalive) {
-    return fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Init-Data": initData }, body: JSON.stringify(body || {}), keepalive: !!keepalive })
+  function call(path, body, keepalive, signal) {
+    return fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Init-Data": initData }, body: JSON.stringify(body || {}), keepalive: !!keepalive, signal: signal })
       .catch(function () { throw new Error("нет связи с сервером игр"); })
       .then(function (r) { syncFarmPause(r); return r.json().then(function (j) {
         if (r.ok) return j;
@@ -1399,6 +1399,7 @@
     ["home", "game", "nope", "farm", "farm-shop", "farm-neighbors", "farm-visit", "planets"].forEach(function (s) { $(s).hidden = s !== id; });
     var was = document.body.dataset.screen; document.body.dataset.screen = id; scrollTo(0, 0);
     playSelect(playGameFor(id));
+    if (was !== id) cancelFarmStorage();
     if (farmSession && id.indexOf("farm") !== 0) leaveFarm();
     if (was === "farm-shop" && id !== was && shopSeedObserver) shopSeedObserver.disconnect();
     if (id !== "farm") dropGem();
@@ -4088,24 +4089,45 @@
         document.body.dataset.screen !== "farm" || document.querySelector(".sheet-wrap,.thanks-wrap")) return;
     farmCheck = loadFarm(false, true).catch(function () {}).finally(function () { farmCheck = null; });
   }
-  var storageRequests = new Map();
+  var storageOpening = null;
   function missingStorage(parts) {
     var missing = F.state && F.state.storage_partial || [];
     return parts.filter(function (part) { return missing.indexOf(part) >= 0; });
   }
+  function cancelFarmStorage() {
+    if (storageOpening) storageOpening.cancel();
+  }
   function openFarmStorage(parts, open) {
-    var screen = document.body.dataset.screen, session = farmSession;
-    var key = screen + ":" + parts.join(",");
-    if (storageRequests.has(key)) return storageRequests.get(key);
-    function current() { return farmSession === session && document.body.dataset.screen === screen; }
-    function fetchMissing() {
-      if (!current()) return;
-      var needs = missingStorage(parts), revision = farmRevision, state = F.state;
-      if (!needs.length) return open();
-      if (F.pending) return farmWrites.then(fetchMissing);
-      return call("/api/farm/storage", { parts: needs }).then(function (data) {
-        if (!current()) return;
-        if (revision !== farmRevision || state !== F.state || F.pending) return fetchMissing();
+    if (storageOpening) {
+      storageOpening.parts = parts;
+      storageOpening.open = open;
+      return storageOpening.promise;
+    }
+    var controller = new AbortController(), status = el("div", "toast", "Загружаю содержимое…");
+    status.setAttribute("role", "status");
+    status.style.pointerEvents = "none";
+    document.body.appendChild(status);
+    var ticket = { parts: parts, open: open }, timer, stop;
+    var stopped = new Promise(function (_, reject) { stop = reject; });
+    function clear() {
+      clearTimeout(timer);
+      status.remove();
+      if (storageOpening === ticket) storageOpening = null;
+    }
+    ticket.cancel = function () {
+      clear();
+      stop();
+      controller.abort();
+    };
+    storageOpening = ticket;
+    async function fetchMissing() {
+      while (storageOpening === ticket) {
+        if (F.pending) { await farmWrites; continue; }
+        var needs = missingStorage(ticket.parts), revision = farmRevision, state = F.state;
+        if (!needs.length) return;
+        var data = await call("/api/farm/storage", { parts: needs }, false, controller.signal);
+        if (storageOpening !== ticket) return;
+        if (revision !== farmRevision || state !== F.state || F.pending) continue;
         if (data.error || needs.some(function (part) { return !Array.isArray(data[part]); }))
           throw new Error(data.error || "Сервер не вернул запрошенный раздел");
         needs.forEach(function (part) { state[part] = data[part]; });
@@ -4115,17 +4137,23 @@
         Object.assign(state.products, data.products);
         state.storage_partial = state.storage_partial.filter(function (part) { return needs.indexOf(part) < 0; });
         renderFarm();
-        return open();
-      });
+      }
     }
-    var pending = Promise.resolve().then(fetchMissing).catch(function (err) {
-      if (current()) toast("Не получилось загрузить вещи: " + err.message);
-    }).finally(function () { storageRequests.delete(key); });
-    storageRequests.set(key, pending);
-    return pending;
+    timer = setTimeout(function () {
+      stop(new Error("сервер долго отвечает. Нажми на здание ещё раз."));
+      controller.abort();
+    }, 12000);
+    ticket.promise = Promise.race([fetchMissing(), stopped]).then(function () {
+      if (storageOpening !== ticket) return;
+      clear();
+      return ticket.open();
+    }).catch(function (err) {
+      if (err) toast("Не получилось загрузить вещи: " + err.message);
+    }).finally(clear);
+    return ticket.promise;
   }
   var farmSession = null, farmOpening = null;
-  function leaveFarm() { farmSession = null; }
+  function leaveFarm() { cancelFarmStorage(); farmSession = null; }
   window.addEventListener("pagehide", leaveFarm);
   function farmCall(path, body) {
     // Короткие ответы применяем по порядку после очереди, сохраняя мгновенный отклик на нажатия.
