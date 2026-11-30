@@ -125,6 +125,7 @@ export function setup(deps: any) {
 const TIER_ODDS: [string, number][] = [["common", 62], ["rare", 25], ["epic", 10], ["legendary", 3]];
 const FINISH_ODDS: [string, number][] = [["plain", 85], ["foil", 12], ["star", 3]];
 // коллекционные карты: C / UC / R / SR / M / SEC. Фольга остаётся независимой отделкой.
+const CARD_DROPS_OUTSIDE_STRANGE_ROOM = false;
 const CARD_ODDS: [string, number][] = [["common", 45], ["uncommon", 28], ["rare", 18], ["super", 6], ["mythic", 2.5], ["secret", .5]];
 const CHEST_CARD_ODDS: [string, number][] = [["common", 41], ["uncommon", 28], ["rare", 22], ["super", 6], ["mythic", 2.5], ["secret", .5]];
 const DUP_DUST: Record<string, number> = { common: 5, rare: 10, epic: 25, legendary: 60 };
@@ -1361,7 +1362,8 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
   const luck = (s.bonus === "lucky" ? 2 : 1) * (weatherOn(t) === "fullmoon" ? 2 : 1);
   const vinyl = await dropVinyl(u.id, s.vinyl * luck);
   // тайная карта при сборе (его решение 2026-11-20): шанс — половина шанса пластинки (в среднем ~5% сборов), базовые чаще всего
-  const card = !s.odd && Math.random() < s.vinyl * .5 * luck ? await giveCard(u.id, roll(CARD_ODDS), "сбор урожая · " + s.name) : null;
+  const card = CARD_DROPS_OUTSIDE_STRANGE_ROOM && !s.odd && Math.random() < s.vinyl * .5 * luck
+    ? await giveCard(u.id, roll(CARD_ODDS), "сбор урожая · " + s.name) : null;
   // ледяной: может заморозить свою грядку; солнечный: луч с неба — другая растущая грядка сразу созревает
   let frost = 0, sunbeam = -1, thawed: number[] = [];
   if (s.color === "ember") {                                          // собрал огненное — лёд рядом тоже тает
@@ -2535,6 +2537,7 @@ const HERBARIUM_COLUMNS = "s.id, s.name, s.genes, s.created, o.breeder, p.name A
 function herbariumEntry([id, title, genes, created, uid, breeder, mutation, a, b]: any[], hidden: number[]) {
   return {
     ...view({ id, name: title, ...JSON.parse(genes) }),
+    harvest_cards_enabled: CARD_DROPS_OUTSIDE_STRANGE_ROOM,
     created, breeder: !hidden.includes(Number(uid)) ? breeder || null : null,
     mutation: mutation || null, parents: a && b ? [a, b] : null,
   };
@@ -2605,7 +2608,8 @@ export async function herbarium(options: { search?: unknown; mode?: unknown; pag
 
 export async function herbariumStrain(id: unknown, hidden: number[]) {
   if (typeof id !== "string") return null;
-  if (Object.hasOwn(CROPS, id)) return { ...view(CROPS[id]), created: null, breeder: null, mutation: null, parents: null };
+  if (Object.hasOwn(CROPS, id)) return { ...view(CROPS[id]), harvest_cards_enabled: CARD_DROPS_OUTSIDE_STRANGE_ROOM,
+    created: null, breeder: null, mutation: null, parents: null };
   if (!/^h[0-9a-f]{10}$/.test(id)) return null;
   const [row] = await q(`SELECT ${HERBARIUM_COLUMNS}
     FROM f_strains s LEFT JOIN f_strain_origin o ON o.strain = s.id LEFT JOIN g_profiles p ON p.user = o.breeder
@@ -3087,13 +3091,18 @@ function chestReply(row: any[], found: number) {
   if (loot === "booster") return { loot, card: { kind: cardKind(detail || "common") } };
   return { loot: "page", page: { letter: detail, found, total: CIPHER_ALPHA.length } };
 }
+function rollChestLoot(hasPages: boolean) {
+  if (!CARD_DROPS_OUTSIDE_STRANGE_ROOM)
+    return hasPages && Math.random() < .2 ? "page" : "bones";
+  return hasPages ? roll([["bones", 55], ["booster", 25], ["page", 20]]) : roll([["bones", 68.75], ["booster", 31.25]]);
+}
 async function ensureChestRoll(uid: number, run: string, slot: number) {
   const [old] = await q("SELECT loot, detail FROM d_chest WHERE user = ? AND run = ? AND slot = ?", [uid, run, slot]);
   if (old) return old;
   const found = (await q("SELECT letter FROM d_cipher WHERE user = ?", [uid])).map(([x]) => String(x));
   const pending = (await q("SELECT detail FROM d_chest WHERE user = ? AND run = ? AND loot = 'page'", [uid, run])).map(([x]) => String(x));
   const left = CIPHER_ALPHA.filter((x) => !found.includes(x) && !pending.includes(x));
-  const loot = left.length ? roll([["bones", 55], ["booster", 25], ["page", 20]]) : roll([["bones", 68.75], ["booster", 31.25]]);
+  const loot = rollChestLoot(left.length > 0);
   const detail = loot === "bones" ? String(10 + Math.floor(Math.random() * 6))
     : loot === "booster" ? roll(CHEST_CARD_ODDS)
     : left[Math.floor(Math.random() * left.length)];
@@ -3106,7 +3115,7 @@ async function prepareChests(uid: number, run: string, size: string) {
   const pending = rows.filter(([, loot]) => String(loot) === "page").map(([, , detail]) => String(detail));
   const left = CIPHER_ALPHA.filter((x) => !found.includes(x) && !pending.includes(x)), add = [];
   for (let slot = 0; slot < (DG_CHESTS[size] || 0); slot++) { if (occupied.has(slot)) continue;
-    const loot = left.length ? roll([["bones", 55], ["booster", 25], ["page", 20]]) : roll([["bones", 68.75], ["booster", 31.25]]);
+    const loot = rollChestLoot(left.length > 0);
     const detail = loot === "bones" ? String(10 + Math.floor(Math.random() * 6)) : loot === "booster" ? roll(CHEST_CARD_ODDS) : left.splice(Math.floor(Math.random() * left.length), 1)[0];
     add.push(DB.prepare("INSERT OR IGNORE INTO d_chest (user, run, slot, loot, detail, at, opened) VALUES (?, ?, ?, ?, ?, ?, 0)").bind(uid, run, slot, loot, detail, now()));
   }
@@ -3114,16 +3123,23 @@ async function prepareChests(uid: number, run: string, size: string) {
 }
 async function chestPreviews(uid: number, run: string) {
   let found = Number((await q("SELECT COUNT(*) FROM d_cipher WHERE user = ?", [uid]))[0]?.[0] || 0);
-  return (await q("SELECT loot, detail, slot FROM d_chest WHERE user = ? AND run = ? ORDER BY slot", [uid, run]))
-    .map(([loot, detail, slot]) => ({ slot: Number(slot), ...chestReply([loot, detail], String(loot) === "page" ? ++found : found) }));
+  return (await q("SELECT loot, detail, slot, opened FROM d_chest WHERE user = ? AND run = ? ORDER BY slot", [uid, run]))
+    .map(([loot, detail, slot, opened]) => {
+      const replace = !CARD_DROPS_OUTSIDE_STRANGE_ROOM && loot === "booster" && !Number(opened);
+      return { slot: Number(slot), ...chestReply(replace ? ["bones", 10 + Number(slot) % 6] : [loot, detail], loot === "page" ? ++found : found) };
+    });
 }
 export async function dgChest(u: any, run: string, slot: number) {
   if (!(await dgOwner(u))) return { error: "Подземелье пока закрыто" };
   const h = await dgHero(u.id), s = Math.round(slot);
   if (!run || h.run !== run) return { error: "Поход уже закончен" };
   if (s < 0 || s >= (DG_CHESTS[h.size] || 0)) return { error: "Такого сундука в этом походе нет" };
-  const saved = await ensureChestRoll(u.id, run, s);                        // старый поход, начатый до этой правки
-  await q("UPDATE d_chest SET opened = 1 WHERE user = ? AND run = ? AND slot = ?", [u.id, run, s]);
+  await ensureChestRoll(u.id, run, s);                        // старый поход, начатый до этой правки
+  const [saved] = await q(`UPDATE d_chest SET
+    detail = CASE WHEN ?1 AND opened = 0 AND loot = 'booster' THEN CAST(10 + slot % 6 AS TEXT) ELSE detail END,
+    loot = CASE WHEN ?1 AND opened = 0 AND loot = 'booster' THEN 'bones' ELSE loot END, opened = 1
+    WHERE user = ?2 AND run = ?3 AND slot = ?4 RETURNING loot, detail`, [Number(!CARD_DROPS_OUTSIDE_STRANGE_ROOM), u.id, run, s]);
+  if (!saved) return { error: "Поход уже закончен" };
   const [[base]] = await q("SELECT COUNT(*) FROM d_cipher WHERE user = ?", [u.id]);
   const [[pages]] = await q("SELECT COUNT(*) FROM d_chest WHERE user = ? AND run = ? AND loot = 'page' AND opened = 1", [u.id, run]);
   return chestReply(saved, Number(base) + Number(pages));

@@ -434,7 +434,7 @@
   function rememberChest(slot) { if (CHEST_CLAIMED.indexOf(slot) < 0) CHEST_CLAIMED.push(slot); }
   function keptChestLoot() { return CHEST_CLAIMED.some(function (slot) { var x = CHEST_LOOT[slot]; return x && (x.loot === "booster" || x.loot === "page"); }); }
   function syncChest(slot) { if (!RUN || !dgCall) return Promise.resolve(CHEST_LOOT[slot]); if (CHEST_SAVE[slot]) return CHEST_SAVE[slot];
-    CHEST_SAVE[slot] = dgCall("/api/dg/chest", { run: RUN, slot: slot }).then(function (got) { if (!got || got.error) throw new Error(got && got.error || "Нет связи"); rememberChest(slot); return got; })
+    CHEST_SAVE[slot] = dgCall("/api/dg/chest", { run: RUN, slot: slot }).then(function (got) { if (!got || got.error) throw new Error(got && got.error || "Нет связи"); CHEST_LOOT[slot] = got; rememberChest(slot); return got; })
       .catch(function (e) { delete CHEST_SAVE[slot]; throw e; }); return CHEST_SAVE[slot]; }
   function report(got) { if (!RUN || !dgCall || !hero) return Promise.resolve(); if (!sent) sent = Promise.all(CHEST_CLAIMED.map(syncChest)).then(function () {
       return dgCall("/api/dg/finish", { run: RUN, bones: got, dead: hero.st === "dead", left: leftEarly, revived: hero.revmax > 0 && !hero.revive });
@@ -543,7 +543,7 @@
   }
   function grantChest(c) { if (c.rewarded) return; c.rewarded = true;
     if (RUN && dgCall) { rememberChest(c.slot); var instant = c.preview || CHEST_LOOT[c.slot];
-      if (instant) { if (instant.loot === "page" && instant.page) { instant = JSON.parse(JSON.stringify(instant)); instant.page.found = ++PAGE_FOUND; } showChestReward(c, instant);
+      if (instant && instant.loot !== "booster") { if (instant.loot === "page" && instant.page) { instant = JSON.parse(JSON.stringify(instant)); instant.page.found = ++PAGE_FOUND; } showChestReward(c, instant);
         syncChest(c.slot).catch(function (e) { say("Награда ждёт связи", e.message || "сохраним при выходе"); }); }
       else syncChest(c.slot).then(function (got) { if (got.loot === "page" && got.page) got.page.found = ++PAGE_FOUND; showChestReward(c, got); })
         .catch(function (e) { c.rewarded = false; c.opened = false; say("Сундук не открылся", e.message || "попробуй ещё раз"); }); return; }

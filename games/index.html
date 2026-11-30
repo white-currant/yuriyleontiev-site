@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611292234";
+    var BUILD = "202611301153";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -6425,7 +6425,7 @@
           ["Пыль за урожай", formatGameNumber(st.dust) + " за штуку"],
           ["Очки за сбор", formatGameNumber(st.points)],
           ["Шанс пластинки", Math.round(st.vinyl * 100) + "%"],
-          ["Базовый шанс карты", Math.round(st.vinyl * 500) / 10 + "%"],
+          ["Базовый шанс карты", st.harvest_cards_enabled === false ? "Временно отключён" : Math.round(st.vinyl * 500) / 10 + "%"],
           ["Семян за сбор", st.bonus === "seedy" ? "3–4" : "2–3"],
           [st.base ? "Цена у станции" : "Цена семени в лавке", formatGameNumber(st.base ? st.cost : st.price) + " пыли"],
           ["Пыль за семя", formatGameNumber(seedDustOf(st))],
