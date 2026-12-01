@@ -13,6 +13,8 @@
 // Погода — событие дня (weatherOn): звёздный дождь, лунный ливень, засуха, солнечный ветер, полнолуние или ясно.
 // Соседи: можно заглянуть на чужой участок, оставить подарок (5 пыли, раз в день) и купить семена в его лавке.
 
+import { breedingBalance, balancedCrossChance, balancedDustFactor, type BreedingBalance } from "./breeding-balance";
+
 function dustContext(reason: string, details?: object) {
   return JSON.stringify({ reason, details });
 }
@@ -113,10 +115,12 @@ let DB: any;
 let now: () => number, today: () => string, nameOf: (u: any) => string;
 let prefetch: (list: [string, any[]][]) => Promise<any[][][]>, preClear: () => void;
 let breedingStart = 0;
+let adaptiveBreeding = false;
 export function setup(deps: any) {
   ({ q, DB, now, today, nameOf, prefetch, preClear } = deps);
   const configured = Number(deps.breedingStart);
   breedingStart = Number.isSafeInteger(configured) && configured > 0 ? configured : 0;
+  adaptiveBreeding = deps.adaptiveBreeding === "1";
 }
 
 // ---------- пластинки: одна пластинка — один трек (каталог games/vinyls.json сайта, кэш на час) ----------
@@ -303,7 +307,7 @@ export async function strains(ids: string[]): Promise<Record<string, Strain>> {
   return out;
 }
 // гибрид: форма — от собираемого растения, цвет — от соседа; свойства — среднее родителей ± мутация
-async function breed(a: Strain, b: Strain, mutX = 1) {
+async function breed(a: Strain, b: Strain, mutX = 1, balance?: BreedingBalance) {
   const r = Math.random, avg = (k: keyof Strain) => ((a[k] as number) + (b[k] as number)) / 2, mut = () => 0.85 + r() * 0.4;
   const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
   const pick = (list: string[], not: string[]) => { const l = list.filter((x) => !not.includes(x)); return l[Math.floor(r() * l.length)]; };
@@ -319,14 +323,14 @@ async function breed(a: Strain, b: Strain, mutX = 1) {
   const g: any = {
     shape, color,
     minutes: Math.round(clamp(avg("minutes") * mut(), 5, 480)),          // до минуты, а не до 5 (его решение 2026-11-16, вопрос Denis: «почему 20, а не 15»)
-    dust: Math.max(1, Math.round(avg("dust") * mut())),
+    dust: Math.max(1, Math.round(avg("dust") * balancedDustFactor(r(), balance))),
     vinyl: Math.round(clamp(avg("vinyl") * mut(), 0.01, 0.5) * 100) / 100,
     thirst: Math.round(clamp(avg("thirst") * mut(), 10, 240) / 5) * 5,
     bonus: null as string | null, gen: Math.max(a.gen, b.gen) + 1,
   };
   if (r() < 0.1) {                                       // скачок: одно свойство заметно лучше
     const k = ["dust", "minutes", "vinyl", "thirst"][Math.floor(r() * 4)];
-    if (k === "dust") g.dust = Math.round(g.dust * 1.5);
+    if (k === "dust") g.dust = Math.round(g.dust * (balance?.dustJump ?? 1.5));
     if (k === "minutes") g.minutes = Math.max(5, Math.round(g.minutes * 0.7));
     if (k === "vinyl") g.vinyl = Math.min(0.5, Math.round(g.vinyl * 150) / 100);
     if (k === "thirst") g.thirst = Math.min(240, Math.round(g.thirst * 1.5 / 5) * 5);
@@ -1258,10 +1262,17 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
   if (EV[idx] && EV[idx].kind === "burning") return { error: "Грядка горит — потуши её лейкой или дождись угля" };
   const [p] = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ? AND idx = ?`, [u.id, idx]);
   if (!p) return { error: "Грядка пустая" };
-  const honey = await honeyTick(u.id, EV);                                             // таймер мёда — свежий (ливень мог сдвинуть конец), досидевшее — в улей
   const t = now(), all = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ?`, [u.id]), boost = await boostOf(u.id);
   const ss = await strains(all.map((x) => x[1])), s = ss[p[1]], win = await oddWin(u.id), st = stateOf(p, s, t, boost, fastAt(all, ss, idx, win));
   if (!st.ripe && !st.dead) return { error: "Ещё не созрело" };
+  // Соседи по стороне или углу. Читаем мощность до удаления растения и зачисления урожая.
+  const row = Math.floor(idx / 3), col = idx % 3;
+  const neighbors = all.filter(([i, crop]) => crop !== p[1] && ss[crop] && !ss[crop].myth &&
+    Math.max(Math.abs(Math.floor(Number(i) / 3) - row), Math.abs(Number(i) % 3 - col)) === 1);
+  const near = neighbors.filter((x) => stateOf(x, ss[x[1]], t, boost, fastAt(all, ss, Number(x[0]), win)).ripe);
+  const [power] = adaptiveBreeding && st.ripe && !s.myth && !oddish(s) && near.some((x) => !oddish(ss[x[1]]))
+    ? await q("SELECT power FROM f_breeding_power WHERE user = ?", [u.id]) : [];
+  const honey = await honeyTick(u.id, EV);                                             // таймер мёда — свежий (ливень мог сдвинуть конец), досидевшее — в улей
   // грядку забирает ровно один запрос: повторное нажатие не заплатит дважды
   if (!(await q("DELETE FROM f_plots WHERE user = ? AND idx = ? AND planted = ? RETURNING 1", [u.id, idx, p[2]])).length) return { error: "Уже собрано" };
   const evHere = EV[idx] && EV[idx].kind;
@@ -1318,23 +1329,24 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
                                      ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count RETURNING count, listed`).bind(u.id, s.id, seeds));
   const [payout, ...extra] = await DB.batch(writes);
   const seedRows = seeds ? [{ strain: s.id, ...extra.at(-1)!.results[0] }] : [];
-  // Скрещивание учитывает грядки, соприкасающиеся стороной или углом.
   let hybrid: any = null, seedDropUntil = 0, breedingAdvanced = false;
-  const row = Math.floor(idx / 3), col = idx % 3;
-  const neighbors = all.filter(([i, crop]) => crop !== p[1] && ss[crop] && !ss[crop].myth &&
-    Math.max(Math.abs(Math.floor(Number(i) / 3) - row), Math.abs(Number(i) % 3 - col)) === 1);
-  const near = neighbors.filter((x) => stateOf(x, ss[x[1]], t, boost, fastAt(all, ss, Number(x[0]), win)).ripe);
   // розовая самоцветная пыль: гибрид наверняка — с соседом другого сорта (зрелость не нужна), а нет соседа — с базовым растением станции;
   // новая форма и новый цвет выпадают втрое чаще
   const gcross = !s.myth && !s.odd && marks.includes("gcross");
   const nearAny = gcross ? neighbors.filter((x) => !ss[x[1]].odd) : [];
   // сосед выбирается заранее: со странным (или если собираемое странное) шанс вчетверо меньше — гибриды с ним остаются редкостью
   const pick0 = !gcross && !s.myth && near.length ? ss[near[Math.floor(Math.random() * near.length)][1]] : null;
-  const crossP = CROSS_CHANCE * (weatherOn(t) === "wind" ? 2 : 1) * (oddish(s) || oddish(pick0) ? ODD_CROSS : 1);
+  // Only ordinary eligible crosses use the catch-up curve. Guaranteed pink dust and odd strains stay unchanged.
+  const oddCross = oddish(s) || oddish(pick0);
+  const balance = adaptiveBreeding && pick0 && !oddCross
+    ? breedingBalance(Math.max(Number(power?.[0] ?? 90), s.dust, pick0.dust, 60 * s.dust / s.minutes, 60 * pick0.dust / pick0.minutes))
+    : undefined;
+  const crossP = balance ? balancedCrossChance(weatherOn(t) === "wind", false, balance)
+    : CROSS_CHANCE * (weatherOn(t) === "wind" ? 2 : 1) * (oddCross ? ODD_CROSS : 1);
   if (gcross || (pick0 && Math.random() < crossP)) {
     const pool = gcross ? (near.filter((x) => !ss[x[1]].odd).length ? near.filter((x) => !ss[x[1]].odd) : nearAny) : near, base = Object.values(CROPS).filter((c) => !c.hidden && c.id !== s.id);
     const other = pick0 || (pool.length ? ss[pool[Math.floor(Math.random() * pool.length)][1]] : view(base[Math.floor(Math.random() * base.length)]));
-    const { strain: h, genes, mutation } = await breed(s, other, gcross ? 3 : 1);
+    const { strain: h, genes, mutation } = await breed(s, other, gcross ? 3 : 1, balance);
     // Строка сорта в f_inv остаётся после расхода всех семян. Проверка и выдача идут одним пакетом.
     const foundAt = now(), started = breedingStart;
     const event = started && foundAt >= started && foundAt < started + BREEDING_DURATION ? [

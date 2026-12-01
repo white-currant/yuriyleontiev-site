@@ -306,7 +306,8 @@ export default {
   async fetch(req: Request, env: any): Promise<Response> {
     RAW = env.DB; ENV = env; PRE.clear();
     DB = { prepare: (sql: string) => RAW.prepare(sql), batch: (st: any[]) => { PRE.clear(); return RAW.batch(st); } };
-    farm.setup({ q, DB, now, today, nameOf, prefetch, preClear, breedingStart: env.FARM_BREEDING_START });
+    farm.setup({ q, DB, now, today, nameOf, prefetch, preClear, breedingStart: env.FARM_BREEDING_START,
+      adaptiveBreeding: env.FARM_ADAPTIVE_BREEDING });
     try {
       return await handle(req, env);
     } catch (e) {
