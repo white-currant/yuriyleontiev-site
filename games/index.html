@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202611301341";
+    var BUILD = "202612041132";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -515,6 +515,91 @@
   .plots { position: absolute; left: 0; right: 0; bottom: 0; top: calc(var(--top) + 46px + var(--breeding-inset, 0px)); display: block; padding: 0; }
   .plot { position: absolute; border-radius: 0; clip-path: polygon(50% 0, 100% 60%, 50% 100%, 0 60%); }
   .plot.well { clip-path: none; }
+  body[data-screen="farm"] .plot.winter-tree:focus-visible { outline: 2px solid #f9e6a2; outline-offset: -3px; }
+  .winter-tree-sheet .tree-preview { display: block; width: 96px; height: 102px; margin: 0 auto 12px; }
+  .winter-tree-sheet .tree-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 6px 0 12px; }
+  .winter-tree-sheet .tree-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .winter-tree-sheet .tree-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .winter-tree-sheet .tree-ornament-choices { display: block; max-height: min(220px, 33vh); overflow-y: auto; padding: 3px; }
+  .winter-tree-sheet .tree-ornament-choices .tree-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .winter-tree-sheet .tree-ornament-choices canvas { max-width: 100%; object-fit: contain; }
+  .winter-tree-sheet .tree-options .tree-tab { min-height: 39px; }
+  .winter-tree-sheet .tree-preview.house-preview { width: 140px; height: 112px; }
+  body[data-screen="farm"] .plot.well.winter-tree .lbl { top: 100%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -25%); }
+  body[data-screen="farm"] .plot.well.winter-tree { z-index: 1; }
+  .winter-tree-sheet .tree-options .btn { display: grid; place-items: center; min-height: 52px; margin: 0; padding: 5px; }
+  .winter-tree-sheet .tree-options canvas { display: block; width: 48px; height: 36px; pointer-events: none; }
+  .winter-tree-sheet .tree-options [aria-pressed="true"] { outline: 2px solid #ffe0a2; outline-offset: -4px; }
+
+  body.farm-winter .sheet::before,
+  body.farm-winter :is(#farm-shop, #farm-neighbors) .farm-top::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 auto;
+    height: 8px;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 7px 5px, #fff0bf 0 1px, #da743f 1.5px 2.5px, transparent 3px) 0 0 / 28px 8px repeat-x,
+      radial-gradient(circle at 21px 5px, #e1f9ed 0 1px, #85d0a0 1.5px 2.5px, transparent 3px) 0 0 / 28px 8px repeat-x,
+      repeating-linear-gradient(115deg, #dceeed 0 4px, #bddbd7 4px 8px, #edf4e8 8px 12px) top / 100% 2px no-repeat,
+      repeating-linear-gradient(135deg, #19443a 0 5px, #2f6750 5px 9px, #3b795b 9px 11px) top / 100% 5px no-repeat;
+  }
+  body.farm-winter :is(#farm-shop, #farm-neighbors) .farm-top::after { inset: auto 0 0; }
+  body.farm-winter #farm-neighbors .farm-top { position: relative; padding-bottom: 12px; }
+  body.farm-winter .sheet-wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+  body.farm-winter .sheet-wrap > .sheet { grid-area: 2 / 1; }
+  body.farm-winter .sheet-wrap::before,
+  body.farm-winter .thanks::before {
+    content: "";
+    width: min(100%, 520px);
+    height: 30px;
+    z-index: 2;
+    pointer-events: none;
+    --snow-profile:
+      radial-gradient(ellipse 50% 100% at 50% 100%, #000 98%, transparent 100%) -10% 100% / 30% 82% no-repeat,
+      radial-gradient(ellipse 50% 100% at 50% 100%, #000 98%, transparent 100%) 17% 100% / 30% 56% no-repeat,
+      radial-gradient(ellipse 50% 100% at 50% 100%, #000 98%, transparent 100%) 47% 100% / 40% 92% no-repeat,
+      radial-gradient(ellipse 50% 100% at 50% 100%, #000 98%, transparent 100%) 70% 100% / 36% 69% no-repeat,
+      radial-gradient(ellipse 50% 100% at 50% 100%, #000 98%, transparent 100%) 105% 100% / 34% 77% no-repeat,
+      linear-gradient(#000, #000) bottom / 100% 16% no-repeat;
+    -webkit-mask: var(--snow-profile);
+    mask: var(--snow-profile);
+    background:
+      conic-gradient(at 3px 2px, transparent 0 270deg, #ffffff 270deg) 4px 2px / 29px 13px,
+      conic-gradient(at 2px 2px, transparent 0 270deg, rgba(90,140,178,.22) 270deg) 17px 7px / 37px 11px,
+      conic-gradient(at 4px 2px, transparent 0 270deg, rgba(128,174,206,.22) 270deg) 1px 14px / 19px 17px,
+      conic-gradient(at 2px 2px, transparent 0 270deg, rgba(252,255,255,.8) 270deg) 9px 7px / 17px 13px,
+      radial-gradient(ellipse at 11% 27%, #fffdf6 0%, transparent 52%),
+      radial-gradient(ellipse at 48% 22%, #ffffff 0%, transparent 47%),
+      radial-gradient(ellipse at 90% 24%, #fffef8 0%, transparent 50%),
+      radial-gradient(ellipse at 25% 78%, rgba(108,154,192,.28) 0%, transparent 40%),
+      radial-gradient(ellipse at 74% 79%, rgba(114,162,197,.25) 0%, transparent 42%),
+      linear-gradient(180deg, #fffefa 0%, #f0f7fa 48%, #d8eaf4 79%, #b2ccde 100%);
+  }
+  body.farm-winter .sheet-wrap::before {
+    grid-area: 2 / 1;
+    align-self: start;
+    justify-self: center;
+    transform: translateY(-100%);
+    animation: snow-bank-in .22s ease-out;
+  }
+  body.farm-winter .sheet-wrap:has(> .breeding-sheet)::before { max-width: 392px; }
+  body.farm-winter .sheet-wrap:has(> .book)::before {
+    position: relative;
+    top: var(--top);
+    transform: none;
+    height: 15px;
+    animation: none;
+  }
+  body.farm-winter[data-screen^="farm"] .sheet.book { padding-top: calc(var(--top) + 30px); }
+  body.farm-winter .sheet.book::before { top: calc(var(--top) + 14px); }
+  body.farm-winter .thanks { position: relative; }
+  body.farm-winter .thanks::before { position: absolute; inset: auto 0 100%; height: 19px; }
+  @keyframes snow-bank-in { from { transform: translateY(calc(-100% + 30px)); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { body.farm-winter .sheet-wrap::before { animation: none; } }
+  body[data-screen^="farm"] .dust-pill.rainpill.snow-weather { font-size: 25px; line-height: 1; }
+
   @keyframes bumpit { 0% { transform: scale(1); } 40% { transform: scale(1.15); } 100% { transform: scale(1); } }
   .bump { animation: bumpit .35s ease-out; }
   .plot:active { background: rgba(255, 255, 255, .12); }
@@ -1398,6 +1483,7 @@
   function show(id) {
     ["home", "game", "nope", "farm", "farm-shop", "farm-neighbors", "farm-visit", "planets"].forEach(function (s) { $(s).hidden = s !== id; });
     var was = document.body.dataset.screen; document.body.dataset.screen = id; scrollTo(0, 0);
+    updateFarmWinter();
     playSelect(playGameFor(id));
     if (was !== id) cancelFarmStorage();
     if (farmSession && id.indexOf("farm") !== 0) leaveFarm();
@@ -2559,12 +2645,28 @@
       });
     });
   }
-  function staticLayer(seed, rk, yk) {
+  var SNOW_TREES = [["#829ea8", "#adc3c9", "#cedfe1", "#eff6f6"], ["#708b9f", "#92adba", "#b5cad2", "#d3e5e6"]];
+  function snowOnRoof(c, ridgeA, ridgeB, eaveA, eaveB, depth) {
+    function interpolate(a, b, k) { return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; }
+    var snowDepths = [.89, 1.05, .82, 1.18, .78, .96, .62, .75];
+    var snowEdge = snowDepths.map(function (height, i) {
+      var f = i / (snowDepths.length - 1);
+      return interpolate(interpolate(ridgeA, ridgeB, f), interpolate(eaveA, eaveB, f), depth * height);
+    });
+    poly(c, [ridgeA, ridgeB].concat(snowEdge.slice().reverse()), "#e6f0f0");
+    for (var i = 1; i < snowEdge.length; i++) {
+      var a = snowEdge[i - 1], b = snowEdge[i];
+      seg(c, a[0], a[1], b[0], b[1], "#afc7d2");
+    }
+    seg(c, ridgeA[0], ridgeA[1], ridgeB[0], ridgeB[1], "#fbfcf5");
+  }
+
+  function staticLayer(seed, rk, yk, winter) {
     yk = yk || yardKey(null);
     var SB = ["arch", "birdhouse", "planters", "hay"].filter(function (b) { return yk.bits.indexOf(b) >= 0; });   // неподвижные мелочи — в статике
     var has = function (b) { return SB.indexOf(b) >= 0; };
     var glowPx = [], yardGlow = [];                                                  // свет дорожки и двора — отдельно: двор светится под грядками, а не поверх (его правка 2026-11-19)
-    rk = ROOF_PAL[rk] ? rk : "orange"; var sk = seed + ":" + rk + ":" + yk.fence + ":" + yk.path + ":" + yk.ground + ":" + yk.plaza + ":" + yk.scare + ":" + SB.join(",");
+    rk = ROOF_PAL[rk] ? rk : "orange"; var sk = seed + ":" + rk + ":" + yk.fence + ":" + yk.path + ":" + yk.ground + ":" + yk.plaza + ":" + yk.scare + ":" + SB.join(",") + (winter ? ":winter" : "");
     FENCE_LAMPS = [];
     if (statics[sk]) return statics[sk];
     var back = document.createElement("canvas"), front = document.createElement("canvas"), shed = document.createElement("canvas"), back2 = document.createElement("canvas");
@@ -2587,14 +2689,15 @@
     px(c, ex - 3, ey - 5, 3, 1, "#ffffff"); px(c, ex + 1, ey - 2, 2, 1, "#ffffff");
     disc(c, 26, 9, 3, "#ffb36b"); px(c, 24, 8, 2, 1, "#ffd9a8"); px(c, 20, 10, 13, 1, "#f6d7ff"); px(c, 22, 10, 9, 1, "#c99ae8");
     }
-    // луг
-    px(c, 0, 32, FW, FH - 32, C.g);
-    for (i = 0; i < 1000; i++) px(c, r() * FW | 0, 32 + (r() * (FH - 32) | 0), 1, 1, r() < .5 ? C.gl : C.gd);
-    for (i = 0; i < 80; i++) tuft(c, r() * FW | 0, 48 + (r() * (FH - 48) | 0));
+    var meadow = winter ? ["#dae9eb", "#edf4f2", "#c7dbe2"] : [C.g, C.gl, C.gd];
+    var trees = winter ? SNOW_TREES : TREES;
+    px(c, 0, 32, FW, FH - 32, meadow[0]);
+    for (i = 0; i < 1000; i++) px(c, r() * FW | 0, 32 + (r() * (FH - 32) | 0), 1, 1, r() < .5 ? meadow[1] : meadow[2]);
+    for (i = 0; i < 80; i++) tuft(c, r() * FW | 0, 48 + (r() * (FH - 48) | 0), winter ? meadow[2] : C.gt);
     // лес на горизонте
-    for (x = -4; x < FW + 8; x += 9) blob(c, x + (r() * 4 | 0), 27 + (r() * 3 | 0), 7 + (r() * 3 | 0), TREES[1]);
-    for (x = -2; x < FW + 8; x += 12) blob(c, x + (r() * 5 | 0), 34 + (r() * 3 | 0), 8 + (r() * 3 | 0), TREES[0]);
-    for (x = 0; x < FW; x++) if (r() < .5) px(c, x, 43 + (r() * 2 | 0), 1, 1, C.gd);
+    for (x = -4; x < FW + 8; x += 9) blob(c, x + (r() * 4 | 0), 27 + (r() * 3 | 0), 7 + (r() * 3 | 0), trees[1]);
+    for (x = -2; x < FW + 8; x += 12) blob(c, x + (r() * 5 | 0), 34 + (r() * 3 | 0), 8 + (r() * 3 | 0), trees[0]);
+    for (x = 0; x < FW; x++) if (r() < .5) px(c, x, 43 + (r() * 2 | 0), 1, 1, meadow[2]);
     // двор: утоптанная земля, камешки, трава по краям
     poly(c, YC, C.dt);
     if (yk.ground !== "dirt") {                                                       // двор вокруг грядок — в стиль дорожек (его просьба 2026-11-19), узор по осям двора
@@ -2605,7 +2708,8 @@
     for (i = 0; i < 560; i++) { var qc = (r() * 2 - 1) * 1.85, qr = (r() * 2 - 1) * 1.85, q = iso(qc, qr), nn = r();
       px(c, q[0], q[1], 1, 1, nn < .5 ? C.dtd : C.dtl); if (nn > .93) { px(c, q[0], q[1], 2, 1, C.pb); px(c, q[0], q[1], 1, 1, C.pbl); } }
     for (i = 0; i < 4; i++) { var e0y = YC[i], e1y = YC[(i + 1) % 4];
-      for (var k = 0; k < 26; k++) { var tt = r(); tuft(c, Math.round(e0y[0] + (e1y[0] - e0y[0]) * tt) + (r() * 3 | 0) - 1, Math.round(e0y[1] + (e1y[1] - e0y[1]) * tt) + (r() * 3 | 0) - 1, r() < .5 ? C.g : C.gl); } }
+      for (var k = 0; k < 26; k++) { var tt = r(); tuft(c, Math.round(e0y[0] + (e1y[0] - e0y[0]) * tt) + (r() * 3 | 0) - 1, Math.round(e0y[1] + (e1y[1] - e0y[1]) * tt) + (r() * 3 | 0) - 1, r() < .5 ? meadow[0] : meadow[1]); } }
+    if (winter) drawSnowBanks(c);
     // дорожка от калитки вниз
     drawYardPath(c, yk.path, YC[2][0], YC[2][1] - 3, FH, YC[2][1], glowPx);
     // амбар: красный дощатый сарай за дальним углом двора, крыша — в цвет крыши дома (его идея 2026-11-14)
@@ -2635,6 +2739,10 @@
         seg(c, p0[0], p0[1], p1[0], p1[1], colr); seg(c, p0[0], p0[1] + 1, p1[0], p1[1] + 1, colr); }
       seg(c, R0[0], R0[1], R1[0], R1[1], roof[2]); seg(c, e0[0], e0[1] + 1, e1[0], e1[1] + 1, "rgba(60,30,20,.5)");
       for (i = 0; i <= 12; i++) { var q2 = lerp([R1[0] + 1, R1[1]], [Cc[0] + 2, Cc[1] - H + 1], i / 12); px(c, Math.round(q2[0]), Math.round(q2[1]), 2, 2, roof[1]); }
+      if (winter) {
+        snowOnRoof(c, R0, R1, [D[0] - 1, D[1] - H], [Cc[0] + 2, Cc[1] - H + 1], .42);
+        snowOnRoof(c, R0, R1, e0, e1, .55);
+      }
       px(c, A[0] - 4, A[1] - 2, 3, 3, "#e8c45a"); px(c, A[0] - 3, A[1] - 3, 2, 1, "#f6dc85");                               // клок сена у стены
       MOSSGEO.barn = { A: A, B: B, Cc: Cc, H: H, e0: e0, e1: e1, R0: R0, R1: R1 };                                            // для мха во время события
     })();
@@ -2677,14 +2785,14 @@
     poly(c, [onL(.1, 5), onL(.38, 5), onL(.38, 12), onL(.1, 12)], C.wdd); poly(c, [onL(.13, 6), onL(.35, 6), onL(.35, 11), onL(.13, 11)], C.glass);
     seg(c, onL(.24, 6)[0], onL(.24, 6)[1], onL(.24, 11)[0], onL(.24, 11)[1], C.wdd);
     poly(c, [onL(.08, 3.5), onL(.4, 3.5), onL(.4, 5.5), onL(.08, 5.5)], C.wd);
-    for (i = 0; i < 4; i++) { var fb = onL(.12 + i * .08, 6); px(c, Math.round(fb[0]), Math.round(fb[1]), 1, 1, C.flowers[(i + 1) % 5]); }
+    if (!winter) for (i = 0; i < 4; i++) { var fb = onL(.12 + i * .08, 6); px(c, Math.round(fb[0]), Math.round(fb[1]), 1, 1, C.flowers[(i + 1) % 5]); }
     poly(c, [onR(.32, 5), onR(.68, 5), onR(.68, 12), onR(.32, 12)], C.wdd); poly(c, [onR(.38, 6), onR(.62, 6), onR(.62, 11), onR(.38, 11)], C.glass2);
     seg(c, onR(.5, 6)[0], onR(.5, 6)[1], onR(.5, 11)[0], onR(.5, 11)[1], C.wdd);
     poly(c, [onR(.2, 5), onR(.31, 5), onR(.31, 12), onR(.2, 12)], "#2f9a8c"); poly(c, [onR(.69, 5), onR(.8, 5), onR(.8, 12), onR(.69, 12)], "#2f9a8c");   // ставни
     var rw = onR(.5, H + 12); disc(c, Math.round(rw[0]), Math.round(rw[1]), 3, C.wdd); disc(c, Math.round(rw[0]), Math.round(rw[1]), 2, C.glass);
     px(c, Math.round(rw[0]), Math.round(rw[1]) - 2, 1, 5, C.wdd); px(c, Math.round(rw[0]) - 2, Math.round(rw[1]), 5, 1, C.wdd);
     // плющ по углу дома
-    for (i = 0; i < 16; i++) { var vy = B[1] - 3 - i, vx = B[0] + Math.round(Math.sin(i * .9) * 1.5) + (i > 9 ? i - 9 : 0);
+    if (!winter) for (i = 0; i < 16; i++) { var vy = B[1] - 3 - i, vx = B[0] + Math.round(Math.sin(i * .9) * 1.5) + (i > 9 ? i - 9 : 0);
       px(c, vx, vy, 2, 1, i % 3 ? "#3f8f3a" : "#6fcf5a"); if (i % 5 === 2) px(c, vx + 1, vy, 1, 1, C.flowers[0]); }
     // крыша: прогнутый скат рядами черепицы, мох, навес; край фронтона
     var e0 = [A[0] - 4, A[1] - H], e1 = [B[0] + 2, B[1] - H + 2], g1 = [G1[0] + 3, G1[1] + 1], g0 = [G0[0] - 3, G0[1] - 2];
@@ -2695,12 +2803,13 @@
     for (i = 0; i < 9; i++) for (var k2 = 0; k2 < 6; k2++) {                                                                      // черепица вразбежку
       var t3 = (i + .5) / 9, t4 = (k2 + (i % 2) * .5) / 6; if (t4 > .98) continue;
       var q3 = lerp(sag(lerp(e0, g0, t3), t3), sag(lerp(e1, g1, t3), t3), t4); px(c, Math.round(q3[0]), Math.round(q3[1]), 1, 3, roof[1]); }
-    for (i = 0; i < 26; i++) { var t5 = r() * .55, t6 = r(), q4 = lerp(sag(lerp(e0, g0, t5), t5), sag(lerp(e1, g1, t5), t5), t6);                 // мох у края
+    if (!winter) for (i = 0; i < 26; i++) { var t5 = r() * .55, t6 = r(), q4 = lerp(sag(lerp(e0, g0, t5), t5), sag(lerp(e1, g1, t5), t5), t6);                 // мох у края
       px(c, Math.round(q4[0]), Math.round(q4[1]), r() < .5 ? 2 : 1, 1, r() < .5 ? "#5aaa43" : "#8acf60"); }
     seg(c, e0[0], e0[1] + 2, e1[0], e1[1] + 2, "rgba(60,30,20,.5)"); seg(c, e0[0], e0[1] + 1, e1[0], e1[1] + 1, roof[1]);
     for (i = 0; i <= 40; i++) { var t7 = i / 40, q5 = sag(lerp(e1, g1, t7), t7), q6 = lerp([Cc[0] + 3, Cc[1] - H + 3], [g1[0], g1[1]], t7);               // торцы крыши
       px(c, Math.round(q5[0]), Math.round(q5[1]), 2, 2, roof[1]); px(c, Math.round(q6[0] + Math.sin(t7 * 3.1416) * 2), Math.round(q6[1] + Math.sin(t7 * 3.1416) * 3), 2, 2, roof[1]); }
     seg(c, g0[0], g0[1], g1[0], g1[1], roof[2]); seg(c, g0[0], g0[1] + 1, g1[0], g1[1] + 1, roof[1]);
+    if (winter) snowOnRoof(c, g0, g1, e0, e1, .58);
     // кривая каменная труба и флюгер-звезда
     var ch = lerp(sag(lerp(e0, g0, .72), .72), sag(lerp(e1, g1, .72), .72), .3), chx = Math.round(ch[0]), chy = Math.round(ch[1]);
     px(c, chx, chy - 6, 5, 8, C.st); px(c, chx + 1, chy - 11, 5, 6, C.st); px(c, chx, chy - 6, 1, 8, C.stl); px(c, chx + 1, chy - 11, 1, 5, C.stl);
@@ -2709,9 +2818,9 @@
     var st = [Math.round(g1[0]) - 1, Math.round(g1[1]) - 7]; px(c, st[0], st[1] + 3, 1, 5, C.wdd); px(c, st[0], st[1] - 1, 1, 5, C.gold); px(c, st[0] - 2, st[1] + 1, 5, 1, C.gold); px(c, st[0], st[1] + 1, 1, 1, "#fff6df");
     // у дома: камни-дорожка к двору, грибы, клумба, тачка, бочки
     // (каменные плиты от двери к двору убраны: они ложились поверх забора серыми прямоугольниками)
-    [[5, 80], [62, 82], [3, 88]].forEach(function (q, k3) { px(c, q[0], q[1], 1, 3, "#f3e2c0"); px(c, q[0] - 1, q[1] - 1, 3, 2, k3 % 2 ? "#e2492b" : "#ff8fc0"); px(c, q[0] - 1, q[1] - 1, 1, 1, "#ffffff"); });
-    for (i = 0; i < 10; i++) flower(c, 44 + (r() * 20 | 0), 86 + (r() * 5 | 0) - (i % 3), C.flowers[i % C.flowers.length]);
-    spr(c, 104, 68, BARROW); spr(c, 122, 70, BARREL); spr(c, 131, 74, BARREL);
+    if (!winter) [[5, 80], [62, 82], [3, 88]].forEach(function (q, k3) { px(c, q[0], q[1], 1, 3, "#f3e2c0"); px(c, q[0] - 1, q[1] - 1, 3, 2, k3 % 2 ? "#e2492b" : "#ff8fc0"); px(c, q[0] - 1, q[1] - 1, 1, 1, "#ffffff"); });
+    if (!winter) for (i = 0; i < 10; i++) flower(c, 44 + (r() * 20 | 0), 86 + (r() * 5 | 0) - (i % 3), C.flowers[i % C.flowers.length]);
+    if (!winter) { spr(c, 104, 68, BARROW); spr(c, 122, 70, BARREL); spr(c, 131, 74, BARREL); }
     var smoke = [chx + 3, chy - 14];
     MOSSGEO.house = { A: A, B: B, Cc: Cc, H: H, e0: e0, e1: e1, g0: g0, g1: g1, sag: sag, ch: [chx, chy] };
     var glows = [[Math.round(onL(.24, 8)[0]), Math.round(onL(.24, 8)[1]), 6], [Math.round(onR(.5, 8)[0]), Math.round(onR(.5, 8)[1]), 6], [lan[0], lan[1] + 1, 4], [Math.round(rw[0]), Math.round(rw[1]), 4]];
@@ -2725,7 +2834,9 @@
     px(c, wx - 10, wy, 3, 9, C.stl); px(c, wx + 7, wy, 4, 10, C.std);                           // свет слева, тень справа
     ell(wx, wy, 10, 4, C.stl); ell(wx, wy, 8, 3, C.std); ell(wx, wy, 7, 2, C.water);             // верхнее кольцо и вода
     px(c, wx - 4, wy - 1, 3, 1, C.waterl); px(c, wx + 2, wy + 1, 2, 1, C.waterl);
-    px(c, wx - 4, wy + 10, 3, 1, "#5aaa43"); px(c, wx + 3, wy + 11, 2, 1, "#8acf60"); px(c, wx - 9, wy + 5, 2, 1, "#5aaa43");   // мох
+    if (!winter) {
+      px(c, wx - 4, wy + 10, 3, 1, "#5aaa43"); px(c, wx + 3, wy + 11, 2, 1, "#8acf60"); px(c, wx - 9, wy + 5, 2, 1, "#5aaa43");
+    }
     px(c, wx - 10, wy - 19, 2, 20, C.wdd); px(c, wx - 10, wy - 19, 1, 20, C.wd); px(c, wx + 9, wy - 19, 2, 20, C.wdd); px(c, wx + 9, wy - 19, 1, 19, C.wd);   // столбы
     px(c, wx - 9, wy - 15, 19, 2, C.wd); px(c, wx - 9, wy - 15, 19, 1, C.wdl); px(c, wx + 11, wy - 16, 3, 1, C.wdd); px(c, wx + 13, wy - 16, 1, 4, C.wdd);   // ворот с ручкой
     px(c, wx, wy - 13, 1, 6, "#5b4636"); px(c, wx - 2, wy - 7, 5, 4, C.wd); px(c, wx - 2, wy - 7, 5, 1, C.wdl); px(c, wx - 2, wy - 5, 5, 1, C.std);          // ведро
@@ -2733,12 +2844,16 @@
     poly(c, [ap, el2, ef], roof[0]); poly(c, [ap, ef, er], roof[1]);                              // крыша-шатёр
     for (i = 1; i < 5; i++) { var a1 = lerp(ap, el2, i / 5), a2 = lerp(ap, ef, i / 5), a3 = lerp(ap, er, i / 5); seg(c, a1[0], a1[1], a2[0], a2[1], roof[2]); seg(c, a2[0], a2[1], a3[0], a3[1], roof[0]); }
     seg(c, el2[0], el2[1], ef[0], ef[1], roof[1]); seg(c, ef[0], ef[1], er[0], er[1], "rgba(60,30,20,.6)"); seg(c, ap[0], ap[1], ef[0], ef[1], roof[2]);
+    if (winter) {
+      snowOnRoof(c, ap, ap, el2, ef, .55);
+      snowOnRoof(c, ap, ap, ef, er, .42);
+    }
     px(c, wx, wy - 36, 1, 3, C.gold); px(c, wx - 1, wy - 35, 3, 1, C.gold);
-    for (i = 0; i < 5; i++) flower(c, wx - 14 + i * 7 + (r() * 2 | 0), wy + 12 + (i % 2) * 2, C.flowers[(i * 3) % C.flowers.length]);
+    if (!winter) for (i = 0; i < 5; i++) flower(c, wx - 14 + i * 7 + (r() * 2 | 0), wy + 12 + (i % 2) * 2, C.flowers[(i * 3) % C.flowers.length]);
     MOSSGEO.well = { wx: wx, wy: wy, ap: ap, el: el2, ef: ef, er: er };
     // деревья и цветы по углам луга
-    tree(c, 10, 175, 9, TREES[0]); tree(c, 180, 150, 10, TREES[0]); tree(c, 5, 96, 6, TREES[1]);
-    for (i = 0; i < 26; i++) { x = 2 + (r() * (FW - 4) | 0); y = 150 + (r() * (FH - 154) | 0); if (Math.abs(x - YC[2][0]) < 14 || (x > 60 && y < 166)) continue; if (yk.plaza !== "none" && Math.abs(x - PLAZA[0]) < 14 && y > PLAZA[1] - 16) continue; flower(c, x, y, C.flowers[(i * 7) % C.flowers.length]); }
+    tree(c, 10, 175, 9, trees[0]); tree(c, 180, 150, 10, trees[0]); tree(c, 5, 96, 6, trees[1]);
+    if (!winter) for (i = 0; i < 26; i++) { x = 2 + (r() * (FW - 4) | 0); y = 150 + (r() * (FH - 154) | 0); if (Math.abs(x - YC[2][0]) < 14 || (x > 60 && y < 166)) continue; if (yk.plaza !== "none" && Math.abs(x - PLAZA[0]) < 14 && y > PLAZA[1] - 16) continue; flower(c, x, y, C.flowers[(i * 7) % C.flowers.length]); }
     drawPlaza(c, yk.plaza, PLAZA[0], PLAZA[1]);                                     // площадка у печи (украшение)
     if (yk.scare !== "none") drawScarecrow(c, SCARE[0], SCARE[1], yk.scare);
     if (has("birdhouse")) drawBirdhouse(c, 180, 100);
@@ -2754,7 +2869,7 @@
     FENCE_SKIP = null;
     [gl, gr].forEach(function (g) { gatePost(f, g, yk.fence); });   // столбы калитки
     if (has("arch")) drawArch(f, gl, gr);
-    tree(f, 181, 122, 7, TREES[1]);                                                  // дерево у правого угла — перед забором, а не за ним
+    tree(f, 181, 122, 7, trees[1]);                                                  // дерево у правого угла — перед забором, а не за ним
     for (y = FH - 6; y < FH; y++) px(f, 0, y, FW, 1, "rgba(30,60,20," + ((y - FH + 7) * .07).toFixed(2) + ")");
     FENCE_LAMPS.forEach(function (g) { glows.push(g); }); FENCE_LAMPS = null;
     statics[sk] = { back: back, shed: shed, back2: back2, front: front, lamps: [[gl[0], gl[1] - 15], [gr[0], gr[1] - 15]], smoke: smoke, glows: glows, glowPx: glowPx, yardGlow: yardGlow, yk: yk };
@@ -2843,7 +2958,30 @@
   function marksAt(i, f) { return marksOf(f || F.state).filter(function (m) { return m.idx === i; }).map(function (m) { return m.kind; }); }
   function near4(i) { return [i - 3, i + 3, i % 3 ? i - 1 : -1, i % 3 < 2 ? i + 1 : -1].filter(function (x) { return x >= 0 && x < 9; }); }
   function mythNear(i, f) { f = f || F.state; return near4(i).some(function (j) { var p = f.plots[j]; return p && p.crop && f.strains[p.crop] && f.strains[p.crop].myth; }); }
-  function weatherNow() { var f = farmOf() || F.state; return f && f.weather && f.weather.today; }
+  function farmWeather(f, now) {
+    var forecast = f && f.weather;
+    if (!forecast) return null;
+    if (forecast.tomorrow && forecast.tomorrow.from && now >= forecast.tomorrow.from) return forecast.tomorrow;
+    return forecast.today;
+  }
+  function weatherNow() { return farmWeather(farmOf() || F.state, farmNow()); }
+  function winterFarm(f, now) {
+    var weather = farmWeather(f, now);
+    return !!(weather && weather.winter && (!f.weather.winter_until || now < f.weather.winter_until));
+  }
+  function updateFarmWinter() {
+    var scr = document.body.dataset.screen || "";
+    var active = scr.indexOf("farm") === 0 && winterFarm(farmOf() || F.state, farmNow());
+    if (!active && document.body.classList.contains("farm-winter")) {
+      var editor = document.querySelector(".winter-tree-sheet");
+      if (editor) editor.parentNode.click();
+    }
+    document.body.classList.toggle("farm-winter", active);
+  }
+  function rainyWeather() {
+    var weather = weatherNow();
+    return !!weather && weather.id === "shower" && !weather.winter;
+  }
   function plotInfo(pl, t, ss, dryLim) {
     var s = ss && ss[pl.crop]; if (!s) return null;
     var a = pl.wet_from, w = Math.min(t, pl.water_until), parts = w > a ? [[a, w]] : [], wetT = 0, lastWet = Math.max(pl.water_until, pl.planted), raining = false;
@@ -3154,12 +3292,12 @@
                oven: [[OVEN[0] - 14, OVEN[1] - 4], [OVEN[0], OVEN[1] + 1], [OVEN[0] + 14, OVEN[1] - 4], [OVEN[0], OVEN[1] - 9]],
                shop: [[127, 167], [151, 179], [175, 167], [151, 155]], hive: [[64, 64], [72, 68], [80, 64], [72, 60]] };
   // магазин: прилавок под полосатым навесом, на прилавке — хлеб, банки, пирог; когда есть заказ, который можно сдать, — искорка
-  function drawShop(c, t, kit, own, mossy) {                                             // магазин в изометрии: каменная площадка, вход с козырьком и ступенями, прилавки с маркизами, ящики с товаром
+  function drawShop(c, t, kit, own, mossy, winter) {                                             // магазин в изометрии: каменная площадка, вход с козырьком и ступенями, прилавки с маркизами, ящики с товаром
     if (!hasBuild(kit, "shop")) return drawLot(c, LOTS.shop, own, lotPrice(kit, "shop"));
     var A = [129, 166], B = [151, 177], Cc = [173, 166], D = [151, 155], H = 20, i, roof = ROOF_PAL[roofKey(kit)];
     var up = function (p, h) { return [p[0], p[1] - h]; }, lerp = function (p, q, k) { return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; };
     var onL = function (k, h) { return up(lerp(A, B, k), h); }, onR = function (k, h) { return up(lerp(B, Cc, k), h); };
-    var R = function (p) { return [Math.round(p[0]), Math.round(p[1])]; }, blink = Math.floor(t / 450);
+    var R = function (p) { return [Math.round(p[0]), Math.round(p[1])]; }, blink = garlandTick(t);
     // фундамент: каменная площадка шире стен — здание стоит на земле
     poly(c, [[A[0] - 4, A[1] + 1], [B[0], B[1] + 4], [Cc[0] + 9, Cc[1] + 1], [D[0] + 9, D[1]], [D[0], D[1] - 2]], "rgba(30,55,15,.3)");   // тень
     var pA = [A[0] - 3, A[1]], pB = [B[0], B[1] + 3], pC = [Cc[0] + 3, Cc[1]], pD = [D[0], D[1] - 3];
@@ -3209,6 +3347,10 @@
     for (i = 1; i < 4; i++) { var r0 = lerp(ap, eA, i / 4), r1 = lerp(ap, eB, i / 4), r2 = lerp(ap, eC, i / 4);
       seg(c, r0[0], r0[1], r1[0], r1[1], roof[2]); seg(c, r1[0], r1[1], r2[0], r2[1], roof[3]); }
     seg(c, eA[0], eA[1], eB[0], eB[1], roof[3]); seg(c, eB[0], eB[1], eC[0], eC[1], roof[3]); seg(c, ap[0], ap[1], eB[0], eB[1], roof[2]);
+    if (winter) {
+      snowOnRoof(c, ap, ap, eA, eB, .63);
+      snowOnRoof(c, ap, ap, eB, eC, .44);
+    }
     var GOLD = mossy ? ["#9ff0d6", "#58c2a6"] : ["#ffd166", "#f2b33d"], DIM = mossy ? "#2f7a68" : "#9a6a2a";        // золотая гирлянда; во мху — мятные огоньки, как светящиеся грибы
     [[eA, eB], [eB, eC]].forEach(function (e, side) {
       for (var gk = 1; gk < 7; gk++) { var q = R(lerp(e[0], e[1], gk / 7)), o2 = (blink + gk + side) % 3;
@@ -3233,7 +3375,7 @@
 
 
   // ---------- улей (2026-11-18): деревянный ящик на ножках, два корпуса, леток с прилётной доской, крыша в цвет крыш фермы ----------
-  function drawHive(c, t, kit, own, now) {
+  function drawHive(c, t, kit, own, now, winter) {
     if (!hasBuild(kit, "hive")) return drawLot(c, LOTS.hive, own, lotPrice(kit, "hive"));
     var x = HIVE[0], y = HIVE[1], roof = ROOF_PAL[roofKey(kit)], H = 9, L = 2;
     var up = function (p, h) { return [p[0], p[1] - h]; }, lerp = function (p, q, k) { return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; };
@@ -3253,6 +3395,10 @@
     eA = [eA[0] - 2, eA[1] + 1]; eB = [eB[0], eB[1] + 2]; eC = [eC[0] + 2, eC[1] + 1]; eD = [eD[0], eD[1] - 1];
     poly(c, [eD, eA, ap], roof[2]); poly(c, [eA, eB, ap], roof[0]); poly(c, [eB, eC, ap], roof[1]);
     seg(c, eA[0], eA[1], eB[0], eB[1], roof[3]); seg(c, eB[0], eB[1], eC[0], eC[1], roof[3]); seg(c, ap[0], ap[1], eB[0], eB[1], roof[2]);
+    if (winter) {
+      snowOnRoof(c, ap, ap, eA, eB, .55);
+      snowOnRoof(c, ap, ap, eB, eC, .42);
+    }
     var jars = own && (kit === F.state ? hiveCount() > 0 : (kit.hive || []).some(function (h) { return h.count > 0; }));
     if (jars && (t / 400 | 0) % 2) { px(c, ap[0] - 1, ap[1] - 4, 3, 1, "#ffffff"); px(c, ap[0], ap[1] - 5, 1, 3, "#ffffff"); }   // мёд готов — искорка
   }
@@ -3424,28 +3570,39 @@
   // картинки художника (Evilin, 2026-11-14): сундук и печь с кадрами огня — ставим как есть
   var ARTS = { ok: false }, ARTN = ["chest", "oven", "oven-fire-1", "oven-fire-2", "oven-fire-3", "oven2", "oven2-fire-1", "oven2-fire-2", "oven2-fire-3", "oven3", "oven3-fire-1", "oven3-fire-2", "oven3-fire-3"];   // печь 2 и 3 уровня — его рисунки (2026-11-20)
   (function () { var n = 0; ARTN.forEach(function (k) { var im = new Image(); im.onload = function () { if (++n === ARTN.length) ARTS.ok = true; }; im.src = "art/" + k + ".png"; ARTS[k] = im; }); })();
-  function drawChest(c, own, n) {
-    if (ARTS.ok) { var ci = ARTS.chest; c.drawImage(ci, CHEST[0] + 4 - (ci.width >> 1), CHEST[1] + 1 - ci.height); return; }
+  function drawChest(c, winter) {
+    if (!winter && ARTS.ok) { var ci = ARTS.chest; c.drawImage(ci, CHEST[0] + 4 - (ci.width >> 1), CHEST[1] + 1 - ci.height); return; }
     var x = CHEST[0] + 4, y = CHEST[1] - 1, H = 4, L = 3;
     var A = [x - 6, y - 3], B = [x, y], Cc = [x + 6, y - 3], D = [x, y - 6];
     var up = function (p, h) { return [p[0], p[1] - h]; }, lerp = function (p, q, t2) { return [p[0] + (q[0] - p[0]) * t2, p[1] + (q[1] - p[1]) * t2]; };
+    var body = winter ? ["#a83249", "#73223a", "#96253e", "#5f1b33"] : ["#9a6438", "#6e4425", "#86552f", "#5a361d"];
+    var lid = winter ? ["#c94156", "#99233e", "#e36572", "#ff9e9a"] : ["#b57a45", "#8a5530", "#d39a5e", "#e8b779"];
+    var straps = winter ? ["#e4ab46", "#ffdd88", "#b9772d"] : ["#8e949c", "#b4bac2", "#6c727b"];
     poly(c, [[A[0], A[1] + 1], [B[0], B[1] + 2], [Cc[0] + 4, Cc[1] + 1], [D[0] + 4, D[1] + 1]], "rgba(30,55,15,.32)");      // тень
-    poly(c, [A, B, up(B, H), up(A, H)], "#9a6438"); poly(c, [B, Cc, up(Cc, H), up(B, H)], "#6e4425");                      // ящик
-    for (var i = 1; i < 4; i++) { var q = lerp(A, B, i / 4); seg(c, q[0], q[1] - 1, q[0], q[1] - H + 1, "#86552f"); }        // доски
-    for (i = 1; i < 4; i++) { var q2 = lerp(B, Cc, i / 4); seg(c, q2[0], q2[1] - 1, q2[0], q2[1] - H + 1, "#5a361d"); }
-    poly(c, [up(A, H), up(B, H), up(B, H + L), up(A, H + L)], "#b57a45"); poly(c, [up(B, H), up(Cc, H), up(Cc, H + L), up(B, H + L)], "#8a5530");   // крышка
-    poly(c, [up(A, H + L), up(B, H + L), up(Cc, H + L), up(D, H + L)], "#d39a5e");                                           // верх крышки
-    seg(c, up(A, H + L)[0], up(A, H + L)[1], up(B, H + L)[0], up(B, H + L)[1], "#e8b779");                                   // блик по ребру
+    poly(c, [A, B, up(B, H), up(A, H)], body[0]); poly(c, [B, Cc, up(Cc, H), up(B, H)], body[1]);                      // ящик
+    for (var i = 1; i < 4; i++) { var q = lerp(A, B, i / 4); seg(c, q[0], q[1] - 1, q[0], q[1] - H + 1, body[2]); }        // доски
+    for (i = 1; i < 4; i++) { var q2 = lerp(B, Cc, i / 4); seg(c, q2[0], q2[1] - 1, q2[0], q2[1] - H + 1, body[3]); }
+    poly(c, [up(A, H), up(B, H), up(B, H + L), up(A, H + L)], lid[0]); poly(c, [up(B, H), up(Cc, H), up(Cc, H + L), up(B, H + L)], lid[1]);   // крышка
+    poly(c, [up(A, H + L), up(B, H + L), up(Cc, H + L), up(D, H + L)], lid[2]);                                           // верх крышки
+    seg(c, up(A, H + L)[0], up(A, H + L)[1], up(B, H + L)[0], up(B, H + L)[1], lid[3]);                                   // блик по ребру
     seg(c, up(A, H)[0], up(A, H)[1], up(B, H)[0], up(B, H)[1], C.k); seg(c, up(B, H)[0], up(B, H)[1], up(Cc, H)[0], up(Cc, H)[1], C.k);   // щель крышки
     seg(c, A[0], A[1], B[0], B[1], "#3a2414"); seg(c, B[0], B[1], Cc[0], Cc[1], "#2a190d");                                 // низ
     [.25, .75].forEach(function (t) {                                                                                        // железные полосы
       var a = lerp(A, B, t), d = lerp(D, Cc, t);
-      seg(c, a[0], a[1], a[0], a[1] - H - L, "#8e949c"); seg(c, a[0], a[1] - H - L, d[0], d[1] - H - L, "#b4bac2");
-      var r = lerp(B, Cc, t); seg(c, r[0], r[1], r[0], r[1] - H - L, "#6c727b");
+      seg(c, a[0], a[1], a[0], a[1] - H - L, straps[0]); seg(c, a[0], a[1] - H - L, d[0], d[1] - H - L, straps[1]);
+      var r = lerp(B, Cc, t); seg(c, r[0], r[1], r[0], r[1] - H - L, straps[2]);
     });
+    if (winter) {
+      var top = y - H - L - 3;
+      seg(c, x - 4, top - 1, x + 4, top - 1, "#1e5745");
+      poly(c, [[x - 4, top - 3], [x, top - 1], [x - 1, top + 1], [x - 4, top]], "#4bbb86");
+      poly(c, [[x + 4, top - 3], [x, top - 1], [x + 1, top + 1], [x + 4, top]], "#4bbb86");
+      px(c, x - 1, top - 1, 3, 2, "#24775a");
+      px(c, x, top - 1, 1, 1, "#ffdf88");
+    }
     var lk = lerp(A, B, .5); px(c, Math.round(lk[0]) - 1, Math.round(lk[1]) - H - 1, 2, 3, C.gold); px(c, Math.round(lk[0]) - 1, Math.round(lk[1]) - H + 1, 2, 1, "#b8862d");   // замок
   }
-  function drawMill(c, t, kit, own, now) {
+  function drawMill(c, t, kit, own, now, winter) {
     var x = MILL[0], y = MILL[1];
     if (!hasBuild(kit, "mill")) return drawLot(c, LOTS.mill, own, lotPrice(kit, "mill"));
     var js = jobsOf(kit, "mill"), busy = js.some(function (j) { return j.ready > now; }), job = js.filter(function (j) { return j.ready <= now; })[0], lv = levelOf(kit, "mill");
@@ -3458,6 +3615,11 @@
     px(c, x - 2, y - 6, 4, 6, C.wdd); px(c, x - 1, y - 5, 2, 5, "#8a5a36");          // дверь
     px(c, x - 1, y - 16, 3, 3, C.wdd); px(c, x, y - 15, 1, 1, "#ffd27a");             // окошко
     for (var k = 0; k < 6; k++) px(c, x - 6 + k * 2, y - 26 - Math.min(k, 5 - k), 2, 2 + Math.min(k, 5 - k), k < 3 ? "#9a4430" : "#76301f");   // крыша-шапка
+    if (winter) {
+      for (var snowTile = 0; snowTile < 5; snowTile++) {
+        px(c, x - 6 + snowTile * 2, y - 27 - Math.min(snowTile, 5 - snowTile), 2, 1, "#e8f2f2");
+      }
+    }
     var hx = x + 1, hy = y - 22, a = t / (busy ? 260 : 1100);                         // крылья: работает — крутятся быстро
     for (var bl = 0; bl < 4; bl++) {
       var an = a + bl * Math.PI / 2, dx = Math.cos(an), dy = Math.sin(an) * .9;
@@ -3829,7 +3991,7 @@
     drawFarm(cv, 47, st.plots, farmNow(), t, false, st.strains, st.dry_limit, true, st); return cv;
   };
   var PEN_HENS = [[-12, -2], [-2, -9], [9, -3]];
-  function drawHens(c, t, kit, own, plaza, penned) {
+  function drawHens(c, t, kit, own, plaza, penned, winter) {
     var plan = kit && kit.build_list && kit.build_list.chicken_pen;
     if (!penned && own && plan) drawSign(c, PEN[0], PEN_SIGN_Y, own, plan.price);
     for (var i = 0; i < (penned ? PEN_HENS.length : 2); i++) {
@@ -3846,20 +4008,229 @@
       px(c, hx, hy + 5, 5, 1, "rgba(40,60,20,.3)");
     }
     if (penned && PEN_ART.complete && PEN_ART.naturalWidth) {
-      c.drawImage(PEN_ART, PEN[0] - (PEN_ART.width >> 1), PEN[1] + 14 - PEN_ART.height);
+      var left = PEN[0] - (PEN_ART.width >> 1), top = PEN[1] + 14 - PEN_ART.height;
+      c.drawImage(PEN_ART, left, top);
+      if (winter) snowOnRoof(c, [left + 7, top + 8], [left + 14, top + 4],
+                             [left + 13, top + 12], [left + 20, top + 8], .59);
     }
   }
+  var WINTER_TREE = [117, 71], WINTER_TREE_DEFAULT = "none:0:0:0";
+  var WINTER_TREE_SPRITE = document.createElement("canvas");
+  WINTER_TREE_SPRITE.width = 32; WINTER_TREE_SPRITE.height = 36;
+  var WINTER_TREE_SPRITE_CTX = WINTER_TREE_SPRITE.getContext("2d");
+  var WINTER_TREE_DRAW_W = 40, WINTER_TREE_DRAW_H = 45;
+  var TREE_BALL_GROUPS = [
+    { name: "Однотонные", options: [
+      ["red", "Красные шары", ["#f04f62"]], ["gold", "Золотые шары", ["#f6c052"]],
+      ["silver", "Серебряные шары", ["#e0ebf6"]], ["blue", "Синие шары", ["#4b8cff"]],
+      ["sky", "Голубые шары", ["#82e3ff"]], ["mint", "Мятные шары", ["#73efbc"]],
+      ["emerald", "Изумрудные шары", ["#43bd77"]], ["purple", "Фиолетовые шары", ["#be8bf8"]],
+      ["pink", "Розовые шары", ["#ff90c1"]], ["copper", "Медные шары", ["#ed945f"]]
+    ] },
+    { name: "Разноцветные", options: [
+      ["classic", "Красные и золотые шары", ["#ff6975", "#ffdb78", "#f5b155"]],
+      ["ice", "Голубые и серебряные шары", ["#8cd8ff", "#f9f5ff", "#a6b5ff"]],
+      ["color", "Разноцветные шары", ["#ff7caa", "#9cecff", "#fce17f", "#c8f09a"]],
+      ["aurora", "Мятные, голубые и фиолетовые шары", ["#70eeb5", "#86dbff", "#c796ff"]],
+      ["cranberry", "Красные, зелёные и белые шары", ["#ee5467", "#62d68c", "#fff4e5"]],
+      ["sunset", "Персиковые, розовые и золотые шары", ["#ff9c73", "#ff80ad", "#ffd365"]],
+      ["twilight", "Синие, серебряные и фиолетовые шары", ["#628dff", "#e1ecff", "#bc8cf5"]]
+    ] },
+    { name: "Другие украшения", options: [["none", "Без украшений"], ["candy", "Леденцы"], ["ribbon", "Банты"]] }
+  ];
+  var TREE_ORNAMENTS = Object.fromEntries(TREE_BALL_GROUPS.flatMap(function (group) {
+    return group.options.filter(function (option) { return option[2]; }).map(function (option) { return [option[0], option[2]]; });
+  }));
+  var FESTIVE_LIGHTS = {
+    "1": ["#ffde83", "#fff2c2"],
+    frost: ["#81d8ff", "#c9f4ff", "#94aaff"],
+    rainbow: ["#ff777c", "#ffdf73", "#b7f69a", "#8decff", "#eca6ff"],
+    berry: ["#ff6270", "#ffb0a4", "#f6c574"]
+  };
+  var FESTIVE_CATEGORIES = [
+    { name: "Украшения", groups: TREE_BALL_GROUPS },
+    { name: "Гирлянда ёлки", options: [["0", "Без гирлянды"], ["1", "Золотая гирлянда"], ["frost", "Ледяная гирлянда"],
+                                        ["rainbow", "Разноцветная гирлянда"], ["berry", "Красная гирлянда"]] },
+    { name: "Верхушка", options: [["0", "Без верхушки"], ["1", "Звезда"], ["flake", "Снежинка"], ["bow", "Бант"]] },
+    { name: "Гирлянда дома", options: [["0", "Без гирлянды"], ["1", "Золотая гирлянда"], ["frost", "Ледяная гирлянда"],
+                                       ["rainbow", "Разноцветная гирлянда"], ["berry", "Красная гирлянда"]] }
+  ];
+  function festiveParts(item) {
+    var parts = (item || WINTER_TREE_DEFAULT).split(":");
+    if (parts.length === 3) parts.push("0");
+    return parts;
+  }
+
+  function festiveStar(c, x, y, radius) {
+    var points = [];
+    for (var i = 0; i < 10; i++) {
+      var angle = (i * .2 - .5) * Math.PI, r = radius * (i % 2 ? .45 : 1);
+      points.push([x + Math.cos(angle) * r, y + Math.sin(angle) * r]);
+    }
+    poly(c, points, "#ffd672");
+    for (var i = 0; i < points.length; i++) {
+      var a = points[i], b = points[(i + 1) % points.length];
+      seg(c, a[0], a[1], b[0], b[1], i < 5 ? "#9f5a2b" : "#af7530");
+    }
+    px(c, x - 1, y - 1, 2, 2, "#fff2bc");
+  }
+
+  function festiveFlake(c, x, y, radius) {
+    for (var i = 0; i < 6; i++) {
+      var angle = i * Math.PI / 3 - Math.PI / 2, dx = Math.cos(angle), dy = Math.sin(angle);
+      var a = x + dx * radius, b = y + dy * radius;
+      seg(c, x, y, a, b, "#d7f7ff");
+      seg(c, x + dx * radius * .62 - dy * 2, y + dy * radius * .62 + dx * 2, a, b, "#a1c6ec");
+      seg(c, x + dx * radius * .62 + dy * 2, y + dy * radius * .62 - dx * 2, a, b, "#a1c6ec");
+    }
+    px(c, x, y, 1, 1, "#ffffff");
+  }
+
+  function festiveBow(c, x, y, size) {
+    poly(c, [[x - size, y - size + 1], [x, y - 1], [x + size, y - size + 1], [x + size, y + 2],
+             [x + 1, y + 1], [x + size - 1, y + size], [x + 1, y + size - 1], [x, y + 1],
+             [x - 1, y + size - 1], [x - size + 1, y + size], [x - 1, y + 1], [x - size, y + 2]], "#ac3657");
+    seg(c, x - size + 1, y - size + 2, x - 1, y, "#ff9eae");
+    seg(c, x + size - 1, y - size + 2, x + 1, y, "#ff728d");
+    px(c, x - 1, y - 1, 3, 3, "#f25b78");
+  }
+
+  function festiveCandy(c, x, y, size) {
+    seg(c, x - size, y - size + 1, x - size + 2, y - size - 1, "#ffece1");
+    seg(c, x - size + 2, y - size - 1, x, y - size + 1, "#ff8e97");
+    seg(c, x, y - size + 1, x, y + size, "#fff3e8");
+    for (var stripe = -size + 2; stripe <= size; stripe += 3) px(c, x, y + stripe, 1, 1, "#d34a61");
+  }
+
+  function garlandTick(t) { return Math.floor(t / 450); }
+
+  function drawFestiveBulb(c, x, y, colors, index, tick) {
+    var phase = (tick + index) % 3;
+    px(c, x, y, 2, 2, phase ? colors[index % colors.length] : "#75554c");
+    if (phase === 1) px(c, x, y, 1, 1, "#fff6df");
+  }
+
+  function drawHouseLights(c, x, y, kind, t) {
+    var colors = FESTIVE_LIGHTS[kind];
+    if (!colors) return;
+    var anchors = [[5, 60], [38, 75], [62, 63]], bulb = 0, tick = garlandTick(t);
+    anchors.slice(1).forEach(function (end, side) {
+      var start = anchors[side], wire = [start];
+      for (var i = 1; i <= 14; i++) {
+        var f = i / 14;
+        var next = [start[0] + (end[0] - start[0]) * f, start[1] + (end[1] - start[1]) * f + Math.sin(f * Math.PI * 2) ** 2 * 2];
+        seg(c, x + wire[i - 1][0], y + wire[i - 1][1], x + next[0], y + next[1], "#37443e");
+        wire.push(next);
+      }
+      for (var i = 1; i < 14; i += 2) {
+        var bx = x + Math.round(wire[i][0]), by = y + Math.round(wire[i][1]);
+        px(c, bx - 1, by + 1, 3, 3, "#773d37");
+        drawFestiveBulb(c, bx, by + 1, colors, bulb++, tick);
+      }
+    });
+  }
+
+  var TREE_BAUBLES = [[-2,-23], [3,-19], [-4,-16], [0,-15], [5,-12], [-6,-10], [2,-9], [-3,-5], [6,-5]];
+  var TREE_LIGHTS = [[0,-25], [-3,-20], [1,-19], [4,-18], [-4,-13], [-1,-12], [2,-12], [6,-10], [-7,-7], [-4,-6], [0,-5], [4,-5], [8,-5]];
+  var SNOW_BANKS = [[19, 81, 10, 3], [66, 68, 6, 2], [160, 82, 10, 3],
+                    [10, 110, 7, 2], [170, 116, 9, 3], [15, 185, 13, 3],
+                    [63, 185, 9, 2], [121, 178, 12, 3], [171, 185, 11, 3]];
+
+  function drawWinterTree(c, x, y, item, snowy, t) {
+    var parts = festiveParts(item), ornaments = TREE_ORNAMENTS[parts[0]], lights = FESTIVE_LIGHTS[parts[1]];
+    ell(c, x + 1, y, 10, 2, "rgba(22,43,37,.32)");
+    px(c, x - 2, y - 6, 5, 7, "#4a3028");
+    px(c, x - 1, y - 6, 2, 6, "#a16c43");
+    for (var tier = 0; tier < 3; tier++) {
+      var tip = y - 28 + tier * 7, depth = 11 + tier * 2;
+      for (var row = 0; row < depth; row++) {
+        var width = Math.floor(row * .72);
+        px(c, x - width, tip + row, width * 2 + 1, 1, "#123e38");
+        if (row > 0 && row < depth - 2) {
+          px(c, x - width, tip + row, width + 1, 1, row % 3 ? "#28684f" : "#3d8766");
+          if (snowy && row > 2 && row % 4 === 0) {
+            px(c, x - width, tip + row, 3, 1, "#d4ebea");
+            px(c, x + width - 1, tip + row, 2, 1, "#accbd3");
+          }
+        }
+      }
+    }
+    TREE_BAUBLES.forEach(function (p, i) {
+      var bx = x + p[0], by = y + p[1];
+      if (ornaments) {
+        px(c, bx, by, 2, 2, ornaments[i % ornaments.length]);
+        px(c, bx, by, 1, 1, "#fff1cf");
+      } else if (parts[0] === "candy" && i % 2 === 0) festiveCandy(c, bx, by, 2);
+      else if (parts[0] === "ribbon" && i % 2 === 0) festiveBow(c, bx, by, 2);
+    });
+    if (lights) {
+      var tick = garlandTick(t);
+      TREE_LIGHTS.forEach(function (p, i) {
+        drawFestiveBulb(c, x + p[0], y + p[1], lights, i, tick);
+      });
+    }
+    if (parts[2] === "1") festiveStar(c, x, y - 32, 5);
+    else if (parts[2] === "flake") festiveFlake(c, x, y - 32, 4);
+    else if (parts[2] === "bow") festiveBow(c, x, y - 30, 4);
+  }
+
+  function drawSnowBanks(c) {
+    SNOW_BANKS.forEach(function (b) {
+      ell(c, b[0], b[1] + 1, b[2], b[3], "#9dbdcc");
+      ell(c, b[0] - 1, b[1] - 1, b[2] - 1, b[3], "#dbecee");
+      px(c, b[0] - 2, b[1] - b[3], 4, 1, "#f4faf8");
+    });
+  }
+
+  function drawSnowfall(c, t) {
+    for (var i = 0; i < 46; i++) {
+      var near = i % 5 === 0;
+      var y = (hash01(i + 71) * FH + t * (near ? .018 : .011)) % (FH + 4) - 2;
+      var x = (hash01(i + 29) * FW + y * .13 + Math.sin(t / 1150 + i) * 4 + FW) % FW;
+      px(c, Math.round(x), Math.round(y), near ? 2 : 1, 1, near ? "#eefaff" : "rgba(228,244,255,.64)");
+      if (near) px(c, Math.round(x), Math.round(y) - 1, 1, 3, "#eefaff");
+    }
+  }
+
+  function drawBlizzard(c, t) {
+    var mist = c.createLinearGradient(0, 23, 0, FH);
+    mist.addColorStop(0, "rgba(164,190,215,.46)");
+    mist.addColorStop(.42, "rgba(168,198,221,.23)");
+    mist.addColorStop(1, "rgba(204,229,239,.06)");
+    px(c, 0, 23, FW, FH - 23, mist);
+    for (var i = 0; i < 56; i++) {
+      var x = (hash01(i + 9) * FW + t * (i % 3 === 0 ? .075 : .046)) % (FW + 14) - 7;
+      var y = 43 + hash01(i + 73) * (FH - 45) + Math.sin(x / 24 + i) * 3;
+      var width = i % 3 === 0 ? 6 : 3;
+      px(c, Math.round(x), Math.round(y), width, 1, i % 3 === 0 ? "rgba(240,249,253,.86)" : "rgba(226,241,250,.54)");
+    }
+  }
+
   function drawFarm(cv, seed, plots, now, t, rain, ss, dryLim, own, kit) {
     if (cv.width !== FW) { cv.width = FW; cv.height = FH; }
-    var c = cv.getContext("2d"), i, L = staticLayer(seed, roofKey(kit), yardKey(kit)), YK = L.yk;
+    var winter = winterFarm(kit, now);
+    var c = cv.getContext("2d"), i, L = staticLayer(seed, roofKey(kit), yardKey(kit), winter), YK = L.yk;
+    var weather = farmWeather(kit, now);
+    var wid = weather && weather.id, snowfall = winter && wid === "clear";
     var penned = hasBuild(kit, "chicken_pen"), penClearing = penned || (own && kit && kit.build_list && kit.build_list.chicken_pen);
     c.drawImage(L.back, 0, 0); drawStars(c, t);
     if (hasBuild(kit, "barn")) c.drawImage(L.shed, 0, 0); else drawLot(c, LOTS.barn, own, lotPrice(kit, "barn"));
     c.drawImage(L.back2, 0, 0);
-    if ((weatherNow() || {}).id === "shower") drawPuddles(c, now, penClearing);                // лужи — на земле двора и луга, под заборами и постройками
+    var festive = winter && kit && kit.yard && kit.yard.winter_tree;
+    if (winter) drawHouseLights(c, 0, 0, festiveParts(festive)[3], t);
+    if (wid === "shower" && !winter) drawPuddles(c, now, penClearing);                // лужи — на земле двора и луга, под заборами и постройками
     if (own) drawPeek(c);                                                          // ночью из-за правого угла дома иногда выглядывает силуэт
-    drawMill(c, t, kit, own, now);
-    drawHive(c, t, kit, own, now);
+    drawMill(c, t, kit, own, now, winter);
+    if (winter) {
+      WINTER_TREE_SPRITE_CTX.clearRect(0, 0, 32, 36);
+      drawWinterTree(WINTER_TREE_SPRITE_CTX, 16, 35, festive, true, t);
+      c.save();
+      c.imageSmoothingEnabled = false;
+      c.drawImage(WINTER_TREE_SPRITE, WINTER_TREE[0] - WINTER_TREE_DRAW_W / 2, WINTER_TREE[1] + 1 - WINTER_TREE_DRAW_H,
+                  WINTER_TREE_DRAW_W, WINTER_TREE_DRAW_H);
+      c.restore();
+    }
+    drawHive(c, t, kit, own, now, winter);
     var nextLock = -1; (plots || []).forEach(function (pl, k) { if (pl.locked && nextLock < 0) nextLock = k; });
     drawGlowPx(c, L.yardGlow, t);                                                   // двор: свет по швам — до грядок, под ними
     BORDER.forEach(function (k) { if (plots && plots[k] && BC[k]) drawBed(c, plots[k], k, now, t, ss, dryLim, own, k === nextLock); });   // дальние грядки — раньше
@@ -3868,12 +4239,12 @@
     if (nextLock >= 0 && BC[nextLock] && (plots || []).some(function (pl) { return pl && pl.crater; })) drawSign(c, BC[nextLock][0], BC[nextLock][1] + 2, true, plots[nextLock].price);   // табличка цены — поверх кратера
     c.drawImage(L.front, 0, 0);
     drawOven(c, t, kit, own, now);
-    drawShop(c, t, kit, own, mossOn(kit, now));
+    drawShop(c, t, kit, own, mossOn(kit, now), winter);
     drawPlazaFx(c, YK.plaza, PLAZA[0], PLAZA[1], t);                               // украшения двора: вода фонтана, искра статуи
     if (YK.bits.indexOf("vane") >= 0 && hasBuild(kit, "barn") && MOSSGEO.barn) drawVane(c, MOSSGEO.barn.R1, t);
     drawGlowPx(c, L.glowPx, t);                                                     // дорожка: свет и искры — поверх
     drawMossOver(c, kit, now, t, L, seed + roofKey(kit) + ["barn", "mill", "oven", "shop"].map(function (b) { return hasBuild(kit, b) ? b[0] : "-"; }).join("") + (ARTS.ok ? "a" : ""));   // мох — поверх печки и башни мельницы
-    if (CHEST_ON) drawChest(c, own);
+    if (CHEST_ON) drawChest(c, winter);
     if (own) drawFx(c, t);
     if (own) drawOddEye(c, t);
     drawBees(c, t, kit, plots, now);
@@ -3891,9 +4262,9 @@
       disc(c, l[0], l[1], 5, "rgba(159,245,222," + (.1 + .12 * pulse).toFixed(2) + ")");
       px(c, l[0] - 1, l[1] - 1, 3, 3, C.lamp); px(c, l[0], l[1] - 2, 1, 1, "#ffffff"); px(c, l[0] - 1, l[1] + 2, 3, 1, C.k);
     });
-    drawHens(c, t, kit, own, YK.plaza, penned);
+    drawHens(c, t, kit, own, YK.plaza, penned, winter);
     if (own && kit) drawWanderer(c, t, kit);                                        // странник — после кур: они ходят за ним, а не по нему (его правка 2026-11-16)
-    for (i = 0; i < 3; i++) {                                                      // бабочки
+    for (i = 0; i < (winter ? 0 : 3); i++) {                                       // бабочки
       var s = t / 1000 + i * 2.1, bx = Math.round(30 + i * 48 + Math.sin(s * .6 + i) * 22), by = Math.round(56 + i * 40 + Math.sin(s * 1.3 + i * 2) * 9);
       var colr = ["#ffffff", "#ffd166", "#ff8fc0"][i];
       if ((Math.floor(t / 140) + i) % 2) { px(c, bx - 1, by, 1, 1, colr); px(c, bx + 1, by, 1, 1, colr); }
@@ -3901,9 +4272,10 @@
       px(c, bx, by, 1, 1, "#3a2a1a");
     }
     if (YK.bits.indexOf("fireflies") >= 0) drawFireflies(c, t);
-    var wid = (weatherNow() || {}).id;
     if (own) F.lit = wid === "fullmoon" ? farmLights(c, L, kit, now) : null;
-    if (wid === "shower") {                                                        // лунный ливень (его правки 2026-11-19: приглушённо, но с глубиной; тучи; капли чуть ярче)
+    if (snowfall) drawSnowfall(c, t);
+    else if (winter && wid === "shower") drawBlizzard(c, t);
+    else if (wid === "shower") {                                                   // лунный ливень (его правки 2026-11-19: приглушённо, но с глубиной; тучи; капли чуть ярче)
       c.save(); c.globalCompositeOperation = "saturation"; c.fillStyle = "rgba(128,128,128,.35)"; c.fillRect(0, 0, FW, FH); c.restore();   // краски блёкнут, но не в серость
       var fog = c.createLinearGradient(0, 20, 0, FH);                              // глубина: даль тонет в дымке, передний план яснее
       fog.addColorStop(0, "rgba(46,58,82,.42)"); fog.addColorStop(.45, "rgba(40,52,76,.2)"); fog.addColorStop(1, "rgba(30,40,60,.06)");
@@ -4076,7 +4448,7 @@
     return Array.from(new Set([F.sel].concat(shown, Array.isArray(remembered) ? remembered : [], seedOrder().slice(0, 48))))
       .filter(function (id) { return typeof id === "string" && !isTool(id); }).slice(0, 48);
   }
-  var farmCheck = null;
+  var farmCheck = null, farmWeatherRetryAt = 0;
   function loadFarm(entering, light) {
     var revision = farmRevision, canApply = !F.pending, session = farmSession;
     return call("/api/farm", entering || light ? { quick_seeds: quickSeeds() } : {}).then(function (st) {
@@ -4534,7 +4906,7 @@
     var myth = ((f && f.plots) || []).filter(function (p) { return p && p.crop && ss[p.crop] && ss[p.crop].myth && BC[p.idx]; });
     var near = myth.length ? marksOf(f).filter(function (k) { return k.kind === "myth" && BC[k.idx]; }) : [];
     var mossy = !!(m && m.kind === "moss"), fire = !!(m && m.kind === "fire") && ((f && f.plots) || []).some(function (p) { return p && p.burning; });
-    var wtd = f && f.weather && f.weather.today, moonlit = !!(wtd && wtd.id === "fullmoon") && !sun && !fire;   // полнолуние — ферма в лунном свете (его просьба 2026-11-16)
+    var wtd = farmWeather(f, now), moonlit = !!(wtd && wtd.id === "fullmoon") && !sun && !fire;   // полнолуние — ферма в лунном свете (его просьба 2026-11-16)
     L.box.classList.toggle("sun", sun); L.box.classList.toggle("moss", mossy); L.box.classList.toggle("fire", fire); L.box.classList.toggle("moon", moonlit);
     var gfx = cv.id === "scenecv" ? (F.gemFx = (F.gemFx || []).filter(function (g) { return t - g.t0 < 1900; })) : [];   // самоцветная пыль: фиолетовые искры
     var bfx = cv.id === "scenecv" ? (F.beamFx = (F.beamFx || []).filter(function (g) { return t - g.t0 < BEAM_MS; })) : [];   // луч солнца
@@ -4902,6 +5274,7 @@
   function dropGem() { if (typeof F === "undefined" || (F.sel !== "gem" && F.sel !== "fert")) return; F.sel = "can"; try { renderHotbar(); renderFarm(); } catch (e) {} }
   function sheet(build, keepGem) {
     if (!keepGem) dropGem();
+    updateFarmWinter();
     var w = document.createElement("div"); w.className = "sheet-wrap"; var sh = document.createElement("div"); sh.className = "sheet";
     var shut = function () { w.remove(); if (!document.querySelector(".sheet-wrap")) document.documentElement.classList.remove("locked"); };
     shut._close = true;                                          // кнопки «Готово» / «Закрыть» с этой функцией срабатывают с первого касания
@@ -4925,7 +5298,7 @@
   // лунный ливень: капли бьют в верхний край открытого окна и отскакивают брызгами (его идея 2026-11-19).
   // Маленький холст над кромкой окна, пиксели ×3 (как ферма), 15 кадров в секунду и только пока окно открыто — телефону не тяжело.
   function rainOnSheet(w, sh) {
-    var scr = document.body.dataset.screen; if ((scr !== "farm" && scr !== "farm-visit") || (weatherNow() || {}).id !== "shower") return;
+    var scr = document.body.dataset.screen; if ((scr !== "farm" && scr !== "farm-visit") || !rainyWeather()) return;
     var cv = document.createElement("canvas"); cv.className = "sheetrain"; w.appendChild(cv);
     var tick = edgeRain(cv, function () { if (!sh.isConnected) { clearInterval(tick); return null; } var r = sh.getBoundingClientRect(); return { left: r.left, width: r.width, top: r.top }; });
   }
@@ -4935,7 +5308,7 @@
     var cv = document.createElement("canvas"); cv.className = "barrain"; cv.style.display = "none"; document.body.appendChild(cv);
     edgeRain(cv, function () {
       var scr = document.body.dataset.screen, sc = (scr === "farm" || scr === "farm-visit") && document.querySelector("#" + scr + " .scene");
-      var on = !!sc && (weatherNow() || {}).id === "shower" && !document.querySelector(".sheet-wrap") && !document.hidden;
+      var on = !!sc && rainyWeather() && !document.querySelector(".sheet-wrap") && !document.hidden;
       cv.style.display = on ? "" : "none"; if (!on) return null;
       var r = sc.getBoundingClientRect(); return { left: r.left, width: r.width, top: r.bottom };
     });
@@ -4997,6 +5370,153 @@
     }
     button.appendChild(label);
   }
+  function treeOptionIcon(category, kind) {
+    var icon = el("canvas", "pix");
+    icon.width = 24; icon.height = 18;
+    icon.setAttribute("aria-hidden", "true");
+    var c = icon.getContext("2d");
+    function ball(cx, cy, color) {
+      px(c, cx - 1, cy - 6, 3, 2, "#8d5f37");
+      disc(c, cx, cy, 5, "#47302f");
+      disc(c, cx, cy, 4, color);
+      px(c, cx - 2, cy - 2, 1, 2, "#fff3d5");
+    }
+    function drawLightSample(colors) {
+      seg(c, 2, 4, 7, 8, "#334638");
+      seg(c, 7, 8, 12, 10, "#334638");
+      seg(c, 12, 10, 17, 8, "#334638");
+      seg(c, 17, 8, 21, 4, "#334638");
+      [[4, 8], [8, 11], [12, 12], [16, 11], [20, 8]].forEach(function (p, i) {
+        disc(c, p[0], p[1], 2, "#422c2c");
+        px(c, p[0] - 1, p[1] - 1, 3, 3, colors[i % colors.length]);
+        px(c, p[0], p[1] - 1, 1, 1, "#fff6d1");
+      });
+    }
+    if (category === 0) {
+      var colors = TREE_ORNAMENTS[kind];
+      if (colors) {
+        if (colors.length === 1) ball(12, 9, colors[0]);
+        else {
+          ball(7, 8, colors[0]); ball(16, 9, colors[1]);
+          if (colors.length >= 3) {
+            disc(c, 11, 14, 4, "#47302f");
+            disc(c, 11, 14, 3, colors[colors.length - 1]);
+            if (colors.length === 4) px(c, 10, 12, 2, 2, colors[2]);
+          }
+        }
+      } else if (kind === "candy") {
+        festiveCandy(c, 10, 8, 5); festiveCandy(c, 18, 10, 5);
+      } else if (kind === "ribbon") festiveBow(c, 12, 8, 7);
+      else ball(12, 9, "#a3917c");
+    } else if (category === 2) {
+      if (kind === "flake") festiveFlake(c, 12, 9, 7);
+      else if (kind === "bow") festiveBow(c, 12, 8, 7);
+      else festiveStar(c, 12, 9, 8);
+    } else drawLightSample(FESTIVE_LIGHTS[kind] || ["#a3917c"]);
+    if (kind === "none" || kind === "0") {
+      seg(c, 4, 15, 20, 2, "#483126");
+      seg(c, 5, 15, 21, 2, "#fff1cb");
+    }
+    return icon;
+  }
+
+  function winterTreeSheet(initialCategory) {
+    var original = festiveParts(F.state.yard && F.state.yard.winter_tree).join(":");
+    var parts = original.split(":"), active = initialCategory || 0;
+    var wrap = sheet(function (sh, close) {
+      sh.classList.add("winter-tree-sheet");
+      sh.setAttribute("role", "dialog");
+      sh.setAttribute("aria-modal", "true");
+      sh.setAttribute("aria-labelledby", "winter-tree-title");
+      var title = el("h3", "", "Праздничные украшения");
+      title.id = "winter-tree-title";
+      var preview = el("canvas", "pix tree-preview");
+      preview.setAttribute("aria-hidden", "true");
+      var tabs = el("div", "tree-options tree-tabs"), options = el("div", "tree-options tree-choices");
+      var tabButtons = [], optionButtons = [], saving = false;
+      var save = btn("Сохранить", "", function () {
+        if (saving || parts.join(":") === original) return;
+        saving = true;
+        render();
+        farmCall("/api/farm/decor", { slot: "winter-tree", item: parts.join(":") }).then(function (r) {
+          if (!r.error) close();
+        }).catch(function () {}).finally(function () { saving = false; render(); });
+      });
+
+      function renderPreview() {
+        var house = active === 3;
+        preview.classList.toggle("house-preview", house);
+        var width = house ? 70 : 32, height = house ? 56 : 36;
+        if (preview.width !== width || preview.height !== height) {
+          preview.width = width; preview.height = height;
+        }
+        var c = preview.getContext("2d"), t = Date.now();
+        c.clearRect(0, 0, width, height);
+        if (house) {
+          var layer = staticLayer(47, roofKey(F.state), yardKey(F.state), true);
+          c.drawImage(layer.back2, 0, 32, 66, 56, 2, 0, 66, 56);
+          drawHouseLights(c, 2, -32, parts[3], t);
+        } else drawWinterTree(c, 16, 35, parts.join(":"), true, t);
+      }
+
+      function render() {
+        renderPreview();
+        tabButtons.forEach(function (button, i) {
+          button.setAttribute("aria-pressed", String(active === i));
+          button.classList.toggle("ghost", active !== i);
+        });
+        optionButtons.forEach(function (choice) {
+          var selected = parts[active] === choice.value;
+          choice.button.disabled = saving;
+          choice.button.classList.toggle("ghost", !selected);
+          choice.button.setAttribute("aria-pressed", String(selected));
+        });
+        save.disabled = saving || parts.join(":") === original;
+        save.textContent = saving ? "Сохраняем…" : "Сохранить";
+      }
+
+      function selectCategory(category) {
+        active = category;
+        options.replaceChildren();
+        var section = FESTIVE_CATEGORIES[category];
+        options.classList.toggle("tree-ornament-choices", !!section.groups);
+        optionButtons = [];
+
+        function addOptions(grid, entries) {
+          entries.forEach(function (entry) {
+            var button = btn("", "", function () { parts[category] = entry[0]; render(); });
+            button.setAttribute("aria-label", entry[1]);
+            button.title = entry[1];
+            button.appendChild(treeOptionIcon(category, entry[0]));
+            grid.appendChild(button);
+            optionButtons.push({ button: button, value: entry[0] });
+          });
+        }
+
+        if (section.groups) section.groups.forEach(function (group) {
+          var grid = el("div", "tree-options");
+          options.append(el("b", "", group.name), grid);
+          addOptions(grid, group.options);
+        });
+        else addOptions(options, section.options);
+        options.scrollTop = 0;
+        render();
+      }
+
+      FESTIVE_CATEGORIES.forEach(function (category, index) {
+        var button = btn(category.name, "tree-tab", function () { selectCategory(index); });
+        tabButtons.push(button);
+        tabs.appendChild(button);
+      });
+      sh.append(title, preview, tabs, options, save);
+      selectCategory(active);
+      var previewTimer = setInterval(function () {
+        if (!wrap.isConnected) return clearInterval(previewTimer);
+        if (parts[active === 3 ? 3 : 1] !== "0") renderPreview();
+      }, 450);
+    });
+  }
+
   function renderPlots(box, plots, now, own, ss, dryLim) {
     box.innerHTML = ""; var honRows = [];
     if (own) plots.forEach(function (pl) { if (pl) honeyGuess(pl, now, ss, dryLim); });
@@ -5068,7 +5588,19 @@
       };
       box.appendChild(b);
     });
-    if (own) {                                                                      // колодец: набрать воды в лейку
+    if (own && winterFarm(F.state, now)) {
+      var tree = el("button", "plot well winter-tree");
+      tree.type = "button";
+      tree.style.left = (WINTER_TREE[0] - 12) / FW * 100 + "%";
+      tree.style.top = (WINTER_TREE[1] + 1 - WINTER_TREE_DRAW_H) / FH * 100 + "%";
+      tree.style.width = 24 / FW * 100 + "%";
+      tree.style.height = WINTER_TREE_DRAW_H / FH * 100 + "%";
+      tree.setAttribute("aria-label", "Украсить рождественскую ёлку");
+      tree.appendChild(el("span", "lbl", "ёлка"));
+      tree.onclick = function () { haptic("light"); winterTreeSheet(); };
+      box.appendChild(tree);
+    }
+    if (own) {
       var w = document.createElement("button"); w.type = "button"; w.className = "plot well";
       w.style.left = (WELL[0] - 16) / FW * 100 + "%"; w.style.top = (WELL[1] - 34) / FH * 100 + "%"; w.style.width = 33 / FW * 100 + "%"; w.style.height = 48 / FH * 100 + "%";
       if (F.state.water < F.state.can_max) { var wl = el("span", "lbl water", "набрать воды"); w.appendChild(wl); }
@@ -5250,13 +5782,14 @@
     var ban = $("farmbanners"), mo = monoOf(s, now);
     var sig = JSON.stringify([mo && mo.kind, s.gifts, s.sales]);               // строки пересобираются, только когда меняется их суть — иначе нажатие «теряется»
     var monoLine = function () { var mi = MONO_INFO[mo.kind]; return (mi.icon ? mi.icon + " " : "") + mi.name + (mo.kind === "fire" || mo.kind === "comet" ? "" : " · ещё " + fmtShort(mo.until - now)); };
-    var wz = $("weather"), wt = s.weather && s.weather.today, wn = s.weather && s.weather.tomorrow;   // погода дня — значком в шапке
+    var wz = $("weather"), wt = farmWeather(s, now), wn = s.weather && s.weather.tomorrow;   // погода дня — значком в шапке
     wz.hidden = !wt;
     if (wt) {
       setText(wz, wt.icon);                                 // в шапке только значок; название и смысл — по нажатию
       wz.setAttribute("aria-label", wt.name);
       wz.classList.toggle("calm", wt.id === "clear");
-      wz.onclick = function () { haptic("light"); toast(wt.icon + " " + wt.name + ": " + wt.effect + ". Ещё " + fmtLeft(wt.until - farmNow()) + ". Завтра: " + wn.icon + " " + wn.name.toLowerCase() + "."); };
+      wz.classList.toggle("snow-weather", wt.winter && wt.id === "clear");
+      wz.onclick = function () { haptic("light"); toast(wt.icon + " " + wt.name + ": " + wt.effect + ". Ещё " + fmtLeft(wt.until - farmNow()) + (wn && wn !== wt ? ". Завтра: " + wn.icon + " " + wn.name.toLowerCase() + "." : ".")); };
     }
     if (ban._sig === sig) { if (mo && ban._mono) setText(ban._mono, monoLine()); }
     else { ban._sig = sig; ban.innerHTML = ""; ban._mono = null;
@@ -5328,6 +5861,10 @@
   }
   function applyFarmPatch(s, patch, hybrid) {
     if (!s) return false;
+    if (patch.kind === "winter-tree") {
+      s.yard = Object.assign({}, s.yard, { winter_tree: patch.item });
+      return true;
+    }
     if (patch.kind === "barn") {
       var byStrain = new Map(patch.counts.map(function (item) { return [item.strain, item.count]; }));
       s.barn = s.barn.map(function (item) {
@@ -5410,7 +5947,7 @@
     var wasW = F.state && F.state.wanderer && F.state.wanderer.left > 0 && F.wanderIn;       // стоял странник, а полнолуние кончилось — уходит
     evSpot(st);
     syncFarmClock(st.now);
-    F.state = st; if (wasW && !st.wanderer) { F.wanderIn = 0; wanderLeave(); } renderFarm(); if (F.invRedraw) F.invRedraw();
+    F.state = st; updateFarmWinter(); if (wasW && !st.wanderer) { F.wanderIn = 0; wanderLeave(); } renderFarm(); if (F.invRedraw) F.invRedraw();
     if (F.barnRedraw) F.barnRedraw();
     if (st.tea_prank) updateTeaPrank(st.tea_prank);
     if (!$("farm-shop").hidden) { setText($("shopdust"), "✦ " + formatGameNumber(st.dust)); if (!F.pending) renderShopTab(); }   // лавка открыта — баланс и «у тебя N» тоже
@@ -5419,12 +5956,18 @@
     clearInterval(F.tick);
     F.tick = setInterval(function () {
       var screen = document.body.dataset.screen;
+      updateFarmWinter();
       if (screen === "farm-visit" && F.visiting) {
         var v = F.visiting;
         renderPlots($("visitplots"), v.plots, farmNow(), false, v.strains, v.dry_limit);
       } else if (screen === "farm" && F.state && !(F.bookEl && F.bookEl.isConnected)) {
         renderFarm();
         maybeShowBreeding();
+        var forecast = F.state.weather, at = Date.now();
+        if (!document.hidden && forecast && forecast.today && forecast.today.until <= farmNow() && at >= farmWeatherRetryAt) {
+          farmWeatherRetryAt = at + 60000;
+          checkFarmSummary();
+        }
       }
     }, 1000);   // подписи «сколько осталось»
   }
@@ -6229,6 +6772,9 @@
       sh.appendChild(el("h3", "", "Книги садовода"));
       sh.appendChild(btn("Справочник", "ghost", function () { close(); openBook(); }));
       sh.appendChild(btn("Гербарий", "", function () { close(); openHerbarium(); }));
+      if (winterFarm(F.state, farmNow())) {
+        sh.appendChild(btn("Гирлянда дома", "ghost", function () { close(); winterTreeSheet(3); }));
+      }
     });
   }
   function fillStrainOrder(mode, forInventory) {
@@ -6579,13 +7125,22 @@
           });
           page.appendChild(grid); page.appendChild(info);
         } else if (q === SH + 2) {
-          var wv = (F.state && F.state.weather) || {};
+          var current = weatherNow(), wv = (F.state && F.state.weather) || {}, forecast = wv.tomorrow;
+          var winter = current && current.winter;
           page.appendChild(el("h3", "", "Погода"));
-          page.appendChild(el("div", "bsub", wv.today ? "Сегодня: " + wv.today.icon + " " + wv.today.name + " · завтра: " + wv.tomorrow.icon + " " + wv.tomorrow.name : "Каждый день — своя погода"));
-          var tb = el("div", "wtable"), today = wv.today && wv.today.id;          // таблица погоды: как часто и что делает
-          [["clear", "☾", "Ясная ночь", "40%", "обычный день"], ["stardust", "✨", "Звёздный дождь", "15%", "урожай ×2"],
-           ["shower", "🌧", "Лунный ливень", "15%", "поливать не нужно; пчёлы не летают, мёд ждёт; колосья час сохнут; огненные не вспыхивают, огненные и солнечные растут на четверть медленнее"], ["drought", "☀", "Засуха", "12%", "полива хватает вдвое меньше"],
-           ["wind", "🌬", "Солнечный ветер", "10%", "гибриды вдвое чаще"], ["fullmoon", "🌕", "Полнолуние", "8%", "артефакты вдвое чаще"]]
+          var forecastText = current ? "Сегодня: " + current.icon + " " + current.name : "Каждый день — своя погода";
+          if (forecast && forecast !== current) forecastText += " · завтра: " + forecast.icon + " " + forecast.name;
+          page.appendChild(el("div", "bsub", forecastText));
+          var tb = el("div", "wtable"), today = current && current.id;
+          var weatherRows = [
+            winter ? ["clear", "❄", "Снегопад", "50%", "растения растут как обычно"] : ["clear", "☾", "Ясная ночь", "40%", "обычный день"],
+            ["stardust", "✨", "Звёздный дождь", "15%", "урожай ×2"],
+            ["shower", winter ? "🌨" : "🌧", winter ? "Лунная метель" : "Лунный ливень", "15%", "поливать не нужно; пчёлы не летают, мёд ждёт; колосья час сохнут; огненные не вспыхивают, огненные и солнечные растут на четверть медленнее"]
+          ];
+          if (!winter) weatherRows.push(["drought", "☀", "Засуха", "12%", "полива хватает вдвое меньше"]);
+          weatherRows.push(["wind", "🌬", "Солнечный ветер", "10%", "гибриды вдвое чаще"],
+                           ["fullmoon", "🌕", "Полнолуние", winter ? "10%" : "8%", "артефакты вдвое чаще"]);
+          weatherRows
             .forEach(function (x) {
               var r = el("div", "wrow" + (x[0] === today ? " now" : "")), n = el("div", "wname");
               n.appendChild(el("i", "", x[1])); n.appendChild(el("b", "", x[2])); n.appendChild(el("span", "wchance", x[3]));

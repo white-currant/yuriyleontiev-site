@@ -10,7 +10,7 @@
 // Сорта хранятся в f_strains (общие для всех), семена — в инвентаре f_inv; часть можно выставить в свою лавку,
 // соседи покупают их за пыль по цене, которую считает игра по свойствам (решение пользователя: цена фиксированная).
 // Изредка при сборе выпадает пластинка — один трек Yuriy Leontiev; редкость и отделка — у находки.
-// Погода — событие дня (weatherOn): звёздный дождь, лунный ливень, засуха, солнечный ветер, полнолуние или ясно.
+// Погода — событие дня (weatherOn): звёздный дождь, лунный ливень, засуха, солнечный ветер, полнолуние или ясная ночь. Зимой действует отдельное оформление погоды.
 // Соседи: можно заглянуть на чужой участок, оставить подарок (5 пыли, раз в день) и купить семена в его лавке.
 
 function dustContext(reason: string, details?: object) {
@@ -350,13 +350,25 @@ export const WEATHER: Record<string, { name: string; icon: string; effect: strin
   wind:     { name: "Солнечный ветер", icon: "🌬", effect: "ветер разносит пыльцу — гибриды вдвое чаще", w: 10 },
   fullmoon: { name: "Полнолуние",      icon: "🌕", effect: "артефакты выпадают вдвое чаще", w: 8 },
 };
+const WINTER_WEATHER: typeof WEATHER = {
+  clear: { name: "Снегопад", icon: "❄", effect: "растения растут как обычно", w: 50 },
+  stardust: WEATHER.stardust,
+  shower: { ...WEATHER.shower, name: "Лунная метель", icon: "🌨" },
+  wind: WEATHER.wind,
+  fullmoon: { ...WEATHER.fullmoon, w: 10 },
+};
 const TZ = 3 * 3600, DAY = 86400;
+// Границы сезона по игровым суткам. 14 января входит в сезон.
+const WINTER_START = Date.UTC(2026, 11, 4) / 1000 - TZ;
+const WINTER_END = Date.UTC(2027, 0, 15) / 1000 - TZ;
+const winterAt = (t: number) => t >= WINTER_START && t < WINTER_END;
 const dayStart = (t: number) => Math.floor((t + TZ) / DAY) * DAY - TZ;     // начало суток по Минску
 function rawWeather(d: number, salt: string) {
   let h = 2166136261;
   for (const ch of `moonfarm:${salt}:${d}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
-  let x = (h % 1000) / 1000 * Object.values(WEATHER).reduce((a, w) => a + w.w, 0);
-  for (const [k, w] of Object.entries(WEATHER)) { x -= w.w; if (x < 0) return k; }
+  const weights = winterAt(d * DAY - TZ) ? WINTER_WEATHER : WEATHER;
+  let x = (h % 1000) / 1000 * Object.values(weights).reduce((a, w) => a + w.w, 0);
+  for (const [k, w] of Object.entries(weights)) { x -= w.w; if (x < 0) return k; }
   return "clear";
 }
 function dayWeather(d: number, depth = 0): string {         // особая погода не повторяется два дня подряд
@@ -365,10 +377,17 @@ function dayWeather(d: number, depth = 0): string {         // особая по
   return "clear";
 }
 export const WTEST = { force: "", moss: -1 };              // только для проверки у себя: принудительная погода; moss ≥ 0 — свой шанс мха
-export function weatherOn(t: number) { return WTEST.force || dayWeather(Math.floor((t + TZ) / DAY)); }   // погода на сутки момента t
+export function weatherOn(t: number) {
+  const id = WTEST.force || dayWeather(Math.floor((t + TZ) / DAY));
+  return winterAt(t) && id === "drought" ? "clear" : id;
+}
+function weatherForDay(t: number) {
+  const id = weatherOn(t), winter = winterAt(t), from = dayStart(t);
+  const info = (winter ? WINTER_WEATHER : WEATHER)[id];
+  return { id, ...info, winter, from, until: from + DAY };
+}
 export function weatherView(t: number) {
-  const id = weatherOn(t), next = weatherOn(t + DAY), from = dayStart(t);
-  return { today: { id, ...WEATHER[id], from, until: from + DAY }, tomorrow: { id: next, ...WEATHER[next] } };
+  return { today: weatherForDay(t), tomorrow: weatherForDay(t + DAY), winter_until: WINTER_END };
 }
 function showersIn(a: number, b: number) {                 // интервалы лунного ливня внутри [a, b)
   const out: [number, number][] = [];
@@ -1222,7 +1241,7 @@ export async function water(u: any, idx: number, receivedAt = Date.now(), compac
   const s = ss0[p[1]], t = now(), boost = await boostOf(u.id), st = stateOf(p, s, t, boost, fastAt(all0, ss0, idx, await oddWin(u.id)));
   if (st.dead) return { error: "Растение засохло — его можно только убрать" };
   if (st.ripe) return { error: "Уже созрело — собирай" };
-  if (weatherOn(t) === "shower") return { error: "Сегодня лунный ливень — грядки политы сами" };
+  if (weatherOn(t) === "shower") return { error: "Сегодня " + weatherForDay(t).name.toLowerCase() + " — грядки политы сами" };
   // поливается только сухая грядка: иначе лейкой можно было бы «накликивать» очки
   if (t < Number(p[5])) return { error: "Грядка ещё влажная" };
   const [water] = await q("UPDATE f_farms SET water = water - 1 WHERE user = ? AND water > 0 RETURNING water", [u.id]);
@@ -2289,12 +2308,18 @@ export const YARD: Record<string, { name: string; items: Record<string, { name: 
 };
 // что из украшений уже открыто игрокам (его решение 2026-11-19: сначала только заборы, все платные по ✦3000); остальное — на стенде
 export const YARD_ON = ["fence", "path", "ground"];   // открыто игрокам: заборы ✦3000, дорожки ✦2000, двор ✦2500 — его решения 2026-11-19
+const WINTER_TREE_SLOT = "winter-tree";
+const WINTER_TREE_DEFAULT = "none:0:0:0";
+const validWinterTree = (item: string) => /^(none|classic|ice|color|candy|ribbon|red|gold|silver|blue|sky|mint|emerald|purple|pink|copper|aurora|cranberry|sunset|twilight):(0|1|frost|rainbow|berry):(0|1|flake|bow)(?::(0|1|frost|rainbow|berry))?$/.test(item);
+
 async function yardOf(uid: number) {
   const set = new Map((await q("SELECT slot, item FROM f_yard WHERE user = ?", [uid])).map((r) => [String(r[0]), String(r[1])]));
   const owned = new Set((await q("SELECT item FROM f_decor WHERE user = ? AND kind = 'yard'", [uid])).map((r) => String(r[0])));
   const y: any = {};
   for (const sl of ["fence", "path", "ground", "plaza", "scare"]) { const k = set.get(sl) || "", first = Object.keys(YARD[sl].items)[0]; y[sl] = YARD_ON.includes(sl) && YARD[sl].items[k] && (k === first || owned.has(sl + ":" + k)) ? k : first; }
   y.bits = YARD_ON.includes("bits") ? Object.keys(YARD.bits.items).filter((k) => owned.has("bits:" + k) && set.get("bit:" + k) !== "off") : [];
+  const winterTree = set.get(WINTER_TREE_SLOT) || WINTER_TREE_DEFAULT;
+  y.winter_tree = validWinterTree(winterTree) ? winterTree : WINTER_TREE_DEFAULT;
   return { yard: y, yard_owned: [...owned] };
 }
 async function decorView(uid: number) {
@@ -2303,6 +2328,13 @@ async function decorView(uid: number) {
            ...(await yardOf(uid)), yard_list: Object.fromEntries(Object.entries(YARD).filter(([k]) => YARD_ON.includes(k))) };
 }
 export async function setDecor(u: any, slot: string, item: string, on: boolean) {
+  if (slot === WINTER_TREE_SLOT) {
+    if (!winterAt(now())) return { error: "Зимний сезон уже завершён" };
+    if (!validWinterTree(item)) return { error: "Такого украшения нет" };
+    await q(`INSERT INTO f_yard (user, slot, item) VALUES (?, ?, ?)
+             ON CONFLICT(user, slot) DO UPDATE SET item = excluded.item WHERE f_yard.item <> excluded.item`, [u.id, slot, item]);
+    return { farm_patch: { kind: WINTER_TREE_SLOT, item } };
+  }
   const S = YARD_ON.includes(slot) ? YARD[slot] : undefined, it = S && S.items[item];
   if (!it) return { error: "Такого украшения нет" };
   await ensureFarm(u);
