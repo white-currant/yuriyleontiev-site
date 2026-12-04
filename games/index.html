@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612041132";
+    var BUILD = "202612041143";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -4047,6 +4047,11 @@
     rainbow: ["#ff777c", "#ffdf73", "#b7f69a", "#8decff", "#eca6ff"],
     berry: ["#ff6270", "#ffb0a4", "#f6c574"]
   };
+  var DIMMED_LIGHT_COLORS = {};
+  Object.values(FESTIVE_LIGHTS).flat().forEach(function (color) {
+    var rgb = color.slice(1).match(/../g).map(function (channel) { return Math.round(parseInt(channel, 16) * .57); });
+    DIMMED_LIGHT_COLORS[color] = "rgb(" + rgb.join(",") + ")";
+  });
   var FESTIVE_CATEGORIES = [
     { name: "Украшения", groups: TREE_BALL_GROUPS },
     { name: "Гирлянда ёлки", options: [["0", "Без гирлянды"], ["1", "Золотая гирлянда"], ["frost", "Ледяная гирлянда"],
@@ -4061,18 +4066,24 @@
     return parts;
   }
 
-  function festiveStar(c, x, y, radius) {
-    var points = [];
-    for (var i = 0; i < 10; i++) {
-      var angle = (i * .2 - .5) * Math.PI, r = radius * (i % 2 ? .45 : 1);
-      points.push([x + Math.cos(angle) * r, y + Math.sin(angle) * r]);
-    }
-    poly(c, points, "#ffd672");
-    for (var i = 0; i < points.length; i++) {
-      var a = points[i], b = points[(i + 1) % points.length];
-      seg(c, a[0], a[1], b[0], b[1], i < 5 ? "#9f5a2b" : "#af7530");
-    }
-    px(c, x - 1, y - 1, 2, 2, "#fff2bc");
+  var FESTIVE_STAR_PIXELS = [
+    "....h....",
+    "...hwh...",
+    "...hwh...",
+    "hhhgwghhh",
+    ".dgggggd.",
+    "..dgggd..",
+    "..dgdgd..",
+    "..hd.dh.."
+  ];
+  var FESTIVE_STAR_COLORS = { h: "#ffce70", w: "#fff0b0", g: "#f6ad4d", d: "#cb843c" };
+  function festiveStar(c, x, y, scale) {
+    FESTIVE_STAR_PIXELS.forEach(function (row, j) {
+      for (var i = 0; i < row.length; i++) {
+        var color = FESTIVE_STAR_COLORS[row[i]];
+        if (color) px(c, x + (i - 4) * scale, y + (j - 4) * scale, scale, scale, color);
+      }
+    });
   }
 
   function festiveFlake(c, x, y, radius) {
@@ -4104,10 +4115,10 @@
 
   function garlandTick(t) { return Math.floor(t / 450); }
 
-  function drawFestiveBulb(c, x, y, colors, index, tick) {
-    var phase = (tick + index) % 3;
-    px(c, x, y, 2, 2, phase ? colors[index % colors.length] : "#75554c");
-    if (phase === 1) px(c, x, y, 1, 1, "#fff6df");
+  function drawFestiveBulb(c, x, y, colors, index, tick, height) {
+    var phase = (tick + index) % 3, color = colors[index % colors.length];
+    px(c, x, y, 1, height, phase ? color : DIMMED_LIGHT_COLORS[color]);
+    if (phase === 1 && height > 1) px(c, x, y, 1, 1, "#fff6df");
   }
 
   function drawHouseLights(c, x, y, kind, t) {
@@ -4124,14 +4135,18 @@
       }
       for (var i = 1; i < 14; i += 2) {
         var bx = x + Math.round(wire[i][0]), by = y + Math.round(wire[i][1]);
-        px(c, bx - 1, by + 1, 3, 3, "#773d37");
-        drawFestiveBulb(c, bx, by + 1, colors, bulb++, tick);
+        px(c, bx, by, 1, 1, "#263a40");
+        drawFestiveBulb(c, bx, by + 1, colors, bulb++, tick, 2);
       }
     });
   }
 
-  var TREE_BAUBLES = [[-2,-23], [3,-19], [-4,-16], [0,-15], [5,-12], [-6,-10], [2,-9], [-3,-5], [6,-5]];
-  var TREE_LIGHTS = [[0,-25], [-3,-20], [1,-19], [4,-18], [-4,-13], [-1,-12], [2,-12], [6,-10], [-7,-7], [-4,-6], [0,-5], [4,-5], [8,-5]];
+  var TREE_BAUBLES = [[1,-24], [-3,-18], [2,-16], [-5,-10], [1,-10], [6,-9], [-5,-3], [3,-4]];
+  var TREE_LIGHT_STRINGS = [
+    [[-3,-21], [0,-20], [3,-21]],
+    [[-5,-14], [-2,-13], [2,-13], [5,-14]],
+    [[-8,-7], [-4,-6], [0,-6], [4,-6], [8,-7]]
+  ];
   var SNOW_BANKS = [[19, 81, 10, 3], [66, 68, 6, 2], [160, 82, 10, 3],
                     [10, 110, 7, 2], [170, 116, 9, 3], [15, 185, 13, 3],
                     [63, 185, 9, 2], [121, 178, 12, 3], [171, 185, 11, 3]];
@@ -4155,21 +4170,31 @@
         }
       }
     }
+    if (lights) {
+      var tick = garlandTick(t), bulb = 0;
+      TREE_LIGHT_STRINGS.forEach(function (string) {
+        for (var i = 1; i < string.length; i++) {
+          var a = string[i - 1], b = string[i];
+          seg(c, x + a[0], y + a[1], x + b[0], y + b[1], "#173735");
+        }
+        string.forEach(function (p) {
+          drawFestiveBulb(c, x + p[0], y + p[1], lights, bulb++, tick, 1);
+        });
+      });
+    }
     TREE_BAUBLES.forEach(function (p, i) {
       var bx = x + p[0], by = y + p[1];
       if (ornaments) {
-        px(c, bx, by, 2, 2, ornaments[i % ornaments.length]);
-        px(c, bx, by, 1, 1, "#fff1cf");
+        var color = ornaments[i % ornaments.length];
+        px(c, bx, by - 2, 1, 1, "#e0c08c");
+        px(c, bx - 1, by - 1, 3, 4, "#193332");
+        px(c, bx - 2, by, 5, 2, "#193332");
+        px(c, bx - 1, by, 3, 2, color);
+        px(c, bx - 1, by, 1, 1, "#fff2df");
       } else if (parts[0] === "candy" && i % 2 === 0) festiveCandy(c, bx, by, 2);
       else if (parts[0] === "ribbon" && i % 2 === 0) festiveBow(c, bx, by, 2);
     });
-    if (lights) {
-      var tick = garlandTick(t);
-      TREE_LIGHTS.forEach(function (p, i) {
-        drawFestiveBulb(c, x + p[0], y + p[1], lights, i, tick);
-      });
-    }
-    if (parts[2] === "1") festiveStar(c, x, y - 32, 5);
+    if (parts[2] === "1") festiveStar(c, x, y - 31, 1);
     else if (parts[2] === "flake") festiveFlake(c, x, y - 32, 4);
     else if (parts[2] === "bow") festiveBow(c, x, y - 30, 4);
   }
@@ -5411,7 +5436,7 @@
     } else if (category === 2) {
       if (kind === "flake") festiveFlake(c, 12, 9, 7);
       else if (kind === "bow") festiveBow(c, 12, 8, 7);
-      else festiveStar(c, 12, 9, 8);
+      else festiveStar(c, 11, 9, 2);
     } else drawLightSample(FESTIVE_LIGHTS[kind] || ["#a3917c"]);
     if (kind === "none" || kind === "0") {
       seg(c, 4, 15, 20, 2, "#483126");
