@@ -531,10 +531,24 @@ async function handle(req: Request, env: any): Promise<Response> {
   if (url.pathname.startsWith("/bot/")) {
     const key = ENV.GAMES_KEY;
     if (!key || req.headers.get("x-games-key") !== key) return json({ error: "key" }, 403);
-    if (req.method === "GET" && url.pathname === "/bot/cards/ledger") {    // журнал карт целиком — копия-свидетель на Proxima (его просьба 2026-11-20)
-      await farm.cardsOf(0);                                                // досоздать первые записи старым картам
-      const rows = await q("SELECT seq, card, ev, from_user, to_user, at, info, prev, hash FROM d_card_log ORDER BY seq LIMIT 20000");
-      return json(rows.map(([seq, card, ev, from, to, at, info, prev, hash]) => ({ seq: Number(seq), card: Number(card), ev, from: from == null ? null : Number(from), to: to == null ? null : Number(to), at: Number(at), info, prev, hash })));
+    if (req.method === "GET" && url.pathname === "/bot/cards/ledger") {
+      const columns = "seq, card, ev, from_user, to_user, at, info, prev, hash";
+      const serialize = ([seq, card, ev, from, to, at, info, prev, hash]: any[]) => ({
+        seq: Number(seq), card: Number(card), ev, from: from == null ? null : Number(from),
+        to: to == null ? null : Number(to), at: Number(at), info, prev, hash,
+      });
+      const cursor = url.searchParams.get("after");
+      if (cursor === null) {
+        const rows = await q(`SELECT ${columns} FROM d_card_log ORDER BY seq LIMIT 20000`);
+        return json(rows.map(serialize));
+      }
+      const after = Number(cursor);
+      if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(after)) return json({ error: "after" }, 400);
+      const [anchor, rows] = await Promise.all([
+        after ? q("SELECT hash FROM d_card_log WHERE seq = ?", [after]) : [],
+        q(`SELECT ${columns} FROM d_card_log WHERE seq > ? ORDER BY seq LIMIT 500`, [after]),
+      ]);
+      return json({ anchor: anchor[0]?.[0] ?? null, rows: rows.map(serialize) });
     }
     if (req.method === "GET" && url.pathname === "/bot/events") {
       const after = Number(url.searchParams.get("after") || 0);
