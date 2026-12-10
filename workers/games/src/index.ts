@@ -774,7 +774,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/farm/buy": {
       const [p] = await q("SELECT name FROM g_profiles WHERE user = ?", [user.id]);
       return json(await farm.buy(user, String(body.pub || ""), String(body.strain || ""), p?.[0] || "Сосед", body.kind === "item" ? "item" : "seed",
-        Number.isSafeInteger(body.price) ? body.price : undefined));
+        Number.isSafeInteger(body.price) ? body.price : undefined, body.n ?? 1));
     }
     case "/api/farm/gift": {
       // в подарке — публичное имя (как в «Звёздном зале»), а не имя из Телеграма

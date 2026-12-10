@@ -4694,18 +4694,21 @@
     comet: { icon: "", name: "Кометный дождь", text: "На кометную ферму обрушился кометный дождь. На месте грядок — один большой кратер, а по ферме рассыпались осколки со звёздной пылью: собери их. Кратер убирают лопатой: выбери её и нажми на кратер — грядки вернутся, семена тоже." },
     myth: { icon: "", name: "Мифическое семя", text: "Туманная ферма подарила мифическое семя — оно уже в инвентаре и светится фиолетовым. Посади его: пока оно растёт, следующий сбор с каждой соседней грядки (слева, справа, сверху, снизу) даст звёздной пыли втрое больше. Само растение даёт один мифический плод — он втрое дороже, и еда с ним втрое дороже, — но семян не даёт. Созревшее мифическое растение ждёт сутки, потом рассыпается." },
   };
-  var MONO_RULE = "Такие события случаются, когда все открытые грядки — не меньше пяти — засажены растениями одной расцветки. У каждой расцветки своё событие. Случаются не каждый раз — как повезёт, и не чаще раза в трое суток.";
+  var MONO_RULE = "У каждого события одна попытка в сутки с шансом 15%. Разные события могут идти одновременно. То же событие можно вызвать через 72 часа с его начала.";
   var MONO_COLOR = { solstice: "солнечными", constellation: "звёздными", myth: "туманными", moss: "лунными", fire: "огненными", comet: "кометными" };
   var MONO_FARM = { solstice: "солнечной", constellation: "звёздной", myth: "туманной", moss: "лунной", fire: "огненной", comet: "кометной" };
   function monoRule(kind) {
-    if (kind === "moss") return "Это событие случается, когда все открытые грядки — не меньше пяти — засажены мхом любых расцветок или лунными растениями любых видов. Случается не каждый раз — как повезёт, и не чаще раза в трое суток.";
-    return "Это событие " + MONO_FARM[kind] + " фермы: все открытые грядки — не меньше пяти — засажены " + MONO_COLOR[kind] + " растениями. Случается не каждый раз — как повезёт, и не чаще раза в трое суток."; }
-  function monoOf(f, now) {
-    var m = f && f.mono; if (!m || m.until <= now) return null;
-    if (m.kind === "constellation" && !marksOf(f).some(function (k) { return k.kind === "star"; })) return null;   // все звёзды собраны
-    if (m.kind === "fire" && !(f.plots || []).some(function (p) { return p && (p.coal || p.burning); })) return null;   // всё потушено и уголь собран
-    if (m.kind === "comet" && !(f.plots || []).some(function (p) { return p && p.big; }) && !((f.stars || []).length)) return null;   // кратер убран, осколки собраны
-    return m;
+    if (kind === "moss") return "Это событие случается, когда все открытые грядки — не меньше пяти — засажены мхом любых расцветок или лунными растениями любых видов." + " " + MONO_RULE;
+    return "Это событие " + MONO_FARM[kind] + " фермы: все открытые грядки — не меньше пяти — засажены " + MONO_COLOR[kind] + " растениями." + " " + MONO_RULE; }
+  function activeMonos(f, now) {
+    if (!f) return [];
+    return (f.monos || (f.mono ? [f.mono] : [])).filter(function (m) {
+      if (m.until <= now) return false;
+      if (m.kind === "constellation") return marksOf(f).some(function (k) { return k.kind === "star"; });
+      if (m.kind === "fire") return (f.plots || []).some(function (p) { return p && (p.coal || p.burning); });
+      if (m.kind === "comet") return (f.plots || []).some(function (p) { return p && p.big; }) || !!(f.stars || []).length;
+      return true;
+    });
   }
   function monoSheet(kind, fresh) {
     var info = MONO_INFO[kind]; if (!info) return;
@@ -4926,11 +4929,11 @@
     c.restore();
   }
   function drawFxLayer(cv, f, now, t) {
-    var L = fxLayer(cv), m = monoOf(f, now), sun = !!(m && m.kind === "solstice"), ss = (f && f.strains) || {};
+    var L = fxLayer(cv), events = activeMonos(f, now), sun = events.some(function (e) { return e.kind === "solstice"; }), ss = (f && f.strains) || {};
     var stars = marksOf(f).filter(function (k) { return k.kind === "star" && BC[k.idx]; }).sort(function (a, b) { return a.n - b.n; });
     var myth = ((f && f.plots) || []).filter(function (p) { return p && p.crop && ss[p.crop] && ss[p.crop].myth && BC[p.idx]; });
     var near = myth.length ? marksOf(f).filter(function (k) { return k.kind === "myth" && BC[k.idx]; }) : [];
-    var mossy = !!(m && m.kind === "moss"), fire = !!(m && m.kind === "fire") && ((f && f.plots) || []).some(function (p) { return p && p.burning; });
+    var mossy = events.some(function (e) { return e.kind === "moss"; }), fire = events.some(function (e) { return e.kind === "fire"; }) && ((f && f.plots) || []).some(function (p) { return p && p.burning; });
     var wtd = farmWeather(f, now), moonlit = !!(wtd && wtd.id === "fullmoon") && !sun && !fire;   // полнолуние — ферма в лунном свете (его просьба 2026-11-16)
     L.box.classList.toggle("sun", sun); L.box.classList.toggle("moss", mossy); L.box.classList.toggle("fire", fire); L.box.classList.toggle("moon", moonlit);
     var gfx = cv.id === "scenecv" ? (F.gemFx = (F.gemFx || []).filter(function (g) { return t - g.t0 < 1900; })) : [];   // самоцветная пыль: фиолетовые искры
@@ -5804,9 +5807,9 @@
     setText($("dustpill"), "✦ " + formatGameNumber(s.dust));
     var rkNow = roofKey(s); if (F.decorIconKey !== rkNow) { F.decorIconKey = rkNow; decorIcon($("decoricon"), ROOF_PAL[rkNow]); }
     gemPill();
-    var ban = $("farmbanners"), mo = monoOf(s, now);
-    var sig = JSON.stringify([mo && mo.kind, s.gifts, s.sales]);               // строки пересобираются, только когда меняется их суть — иначе нажатие «теряется»
-    var monoLine = function () { var mi = MONO_INFO[mo.kind]; return (mi.icon ? mi.icon + " " : "") + mi.name + (mo.kind === "fire" || mo.kind === "comet" ? "" : " · ещё " + fmtShort(mo.until - now)); };
+    var ban = $("farmbanners"), events = activeMonos(s, now);
+    var sig = JSON.stringify([events.map(function (e) { return [e.kind, e.until]; }), s.gifts, s.sales]);               // строки пересобираются, только когда меняется их суть — иначе нажатие «теряется»
+    var monoLine = function (mo) { var mi = MONO_INFO[mo.kind]; return (mi.icon ? mi.icon + " " : "") + mi.name + (mo.kind === "fire" || mo.kind === "comet" ? "" : " · ещё " + fmtShort(mo.until - now)); };
     var wz = $("weather"), wt = farmWeather(s, now), wn = s.weather && s.weather.tomorrow;   // погода дня — значком в шапке
     wz.hidden = !wt;
     if (wt) {
@@ -5816,12 +5819,13 @@
       wz.classList.toggle("snow-weather", wt.winter && wt.id === "clear");
       wz.onclick = function () { haptic("light"); toast(wt.icon + " " + wt.name + ": " + wt.effect + ". Ещё " + fmtLeft(wt.until - farmNow()) + (wn && wn !== wt ? ". Завтра: " + wn.icon + " " + wn.name.toLowerCase() + "." : ".")); };
     }
-    if (ban._sig === sig) { if (mo && ban._mono) setText(ban._mono, monoLine()); }
-    else { ban._sig = sig; ban.innerHTML = ""; ban._mono = null;
-    if (mo) {                                               // событие моно-фермы: строкой под фермой, по нажатию — что это
-      var mb = el("div", "banner mono"), mk2 = mo.kind; ban._mono = el("span", "", monoLine()); mb.appendChild(ban._mono);
-      var mq = el("button", "", "Что это?"); mq.onclick = function () { haptic("light"); monoSheet(mk2); }; mb.appendChild(mq); ban.appendChild(mb);
-    }
+    if (ban._sig === sig) { events.forEach(function (e, i) { setText(ban._monos[i], monoLine(e)); }); }
+    else { ban._sig = sig; ban.innerHTML = ""; ban._monos = [];
+    events.forEach(function (e) {
+      var mb = el("div", "banner mono"), label = el("span", "", monoLine(e));
+      ban._monos.push(label); mb.appendChild(label);
+      var mq = el("button", "", "Что это?"); mq.onclick = function () { haptic("light"); monoSheet(e.kind); }; mb.appendChild(mq); ban.appendChild(mb);
+    });
     if (s.gifts.length) {
       var g = el("div", "banner gift"); var names = s.gifts.map(function (x) { return x.from; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
       g.appendChild(el("span", "", "🎁 Подарки от соседей: " + names.slice(0, 3).join(", ") + (names.length > 3 ? " и др." : "")));
@@ -6181,7 +6185,7 @@
       var mk = marksAt(pl.idx), starX = mk.indexOf("star") >= 0, mythX = !inf.s.myth && mk.indexOf("myth") >= 0 && mythNear(pl.idx);
       if (starX) gain *= 2;                                                         // грядка созвездия — урожай ×2
       var gemX = mk.indexOf("g2") >= 0; if (gemX) gain *= 2;                        // бирюзовая самоцветная пыль — ещё ×2
-      var mo2 = monoOf(s, now), mossX = !!(mo2 && mo2.kind === "moss" && inf.s.shape === "moss"); if (mossX) gain *= 2;   // мох захватил ферму — мох ×2
+      var mossX = inf.s.shape === "moss" && activeMonos(s, now).some(function (e) { return e.kind === "moss"; }); if (mossX) gain *= 2;   // мох захватил ферму — мох ×2
       s.marks = marksOf(s).filter(function (m) { return !(m.idx === pl.idx && (m.kind === "star" || m.kind === "myth" || m.kind === "g2" || m.kind === "gseed" || m.kind === "gcross")) && !(inf.s.myth && (m.kind === "myth" || m.kind === "mythripe")); });
       var ptN = pl.fert_c ? Math.max(2, Math.round(inf.s.points * (1 - Math.min(.6, pl.fert_c / (inf.s.minutes * 60))))) : inf.s.points;   // удобренное — очки по фактическому времени (как на сервере)
       var pts = " · +" + ptN + " " + plural(ptN, "очко", "очка", "очков");
@@ -6400,8 +6404,8 @@
   }
   function plantNow(pl, st, it) {
     var s = F.state; haptic("light"); addFx("plant", pl.idx, st); floatText(pl.idx, "+1 очко", "pts");
-    var t0 = farmNow(), mm = monoOf(s, t0), seedId = st.id;                        // на сервер — что сажали; он сам решит, что вырастет
-    if (mm && mm.kind === "moss" && st.id !== "moss") { st = s.strains.moss || st; setTimeout(function () { floatText(pl.idx, "пробился мох!", "big"); }, 300); }   // семя остаётся в мешке
+    var t0 = farmNow(), mossy = activeMonos(s, t0).some(function (e) { return e.kind === "moss"; }), seedId = st.id;                        // на сервер — что сажали; он сам решит, что вырастет
+    if (mossy && st.id !== "moss") { st = s.strains.moss || st; setTimeout(function () { floatText(pl.idx, "пробился мох!", "big"); }, 300); }   // семя остаётся в мешке
     else it.count--;
     s.plots[pl.idx] = { idx: pl.idx, crop: st.id, planted: t0, grown: 0, wet_from: t0, water_until: t0 }; renderFarm();
     farmCall("/api/farm/plant", { idx: pl.idx, crop: seedId }).then(function (r) {
@@ -6454,7 +6458,7 @@
                    run: function (n) { seedsDust(st.id, n, "inv"); if (hv) hv.textContent = "У тебя: " + bagOf(st.id).count; if (lavDraw) lavDraw(); } }] });
       }
       if (mine && st.base) sh.appendChild(el("div", "sub", "Семена станции в своей лавке не продаются — только выведенные тобой сорта."));
-      if (opt.buy) sh.appendChild(btn("Купить за ✦ " + formatGameNumber(st.price), "", function () { close(); opt.buy(); }));
+      if (opt.buy) sh.appendChild(btn(opt.buyLabel || "Купить за ✦ " + formatGameNumber(st.price), "", function () { close(); opt.buy(); }));
       if (opt.back) sh.appendChild(btn("Назад", "ghost", function () { close(); opt.back(); }));
     });
   }
@@ -7156,7 +7160,7 @@
           var forecastText = current ? "Сегодня: " + current.icon + " " + current.name : "Каждый день — своя погода";
           if (forecast && forecast !== current) forecastText += " · завтра: " + forecast.icon + " " + forecast.name;
           page.appendChild(el("div", "bsub", forecastText));
-          var tb = el("div", "wtable"), today = current && current.id;
+          var tb = el("div", "wtable"), today = current && current.id, weights = (current && current.weights) || {};
           var weatherRows = [
             winter ? ["clear", "❄", "Снегопад", "50%", "растения растут как обычно"] : ["clear", "☾", "Ясная ночь", "40%", "обычный день"],
             ["stardust", "✨", "Звёздный дождь", "15%", "урожай ×2"],
@@ -7168,7 +7172,7 @@
           weatherRows
             .forEach(function (x) {
               var r = el("div", "wrow" + (x[0] === today ? " now" : "")), n = el("div", "wname");
-              n.appendChild(el("i", "", x[1])); n.appendChild(el("b", "", x[2])); n.appendChild(el("span", "wchance", x[3]));
+              n.appendChild(el("i", "", x[1])); n.appendChild(el("b", "", x[2])); n.appendChild(el("span", "wchance", weights[x[0]] == null ? x[3] : weights[x[0]] + "%"));
               r.appendChild(n); r.appendChild(el("div", "weff", x[4])); tb.appendChild(r);
             });
           page.appendChild(tb);
@@ -7199,7 +7203,7 @@
             });
           var mh3 = el("h3", "", "Большие события"); mh3.style.marginTop = "18px"; page.appendChild(mh3);   // события моно-фермы
           page.appendChild(el("div", "bsub", "Когда вся ферма засажена одинаково"));
-          page.appendChild(el("p", "brule", "Случаются, когда все открытые грядки — не меньше пяти — засажены растениями одной расцветки. У каждой расцветки своё событие. Мох — особый: для его события подойдёт мох любых расцветок вперемешку, главное — чтобы на всех грядках был мох. Случаются не каждый раз — как повезёт, и не чаще раза в трое суток."));
+          page.appendChild(el("p", "brule", "Случаются, когда все открытые грядки — не меньше пяти — засажены растениями одной расцветки. У каждой расцветки своё событие. Мох — особый: для его события подойдёт мох любых расцветок вперемешку, главное — чтобы на всех грядках был мох. " + MONO_RULE));
           [["solstice", "Солнечная ферма"], ["constellation", "Звёздная ферма"], ["myth", "Туманная ферма"], ["fire", "Огненная ферма"], ["comet", "Кометная ферма"], ["moss", "Ферма во мху"]].forEach(function (x) {
             var d = el("p", "brule"), ok = seen.indexOf("mono_" + x[0]) >= 0, mi = MONO_INFO[x[0]];
             d.appendChild(el("b", "", x[1] + ". " + (ok ? mi.name + ". " : "")));
@@ -7320,7 +7324,7 @@
       row.appendChild(minus); row.appendChild(el("div", "qval", String(n))); row.appendChild(plus); row.appendChild(all); wrap.appendChild(row);
       var a = el("div", "invacts");
       o.acts.forEach(function (x) {
-        var lim = x.max ? x.max() : mx, b = btn(x.t(n), x.cls || "", function () { if (n > lim) return; x.run(n); draw(); });
+        var lim = x.max ? x.max() : mx, b = btn(x.t(n), x.cls || "", function () { if (n > lim) return; if (x.run(n, b) !== false) draw(); });
         b.disabled = lim < 1 || n > lim; a.appendChild(b);
       });
       wrap.appendChild(a);
@@ -8672,17 +8676,13 @@
           wares.push({ key: "st:" + k, icon: seedIconOf(st), tag: "✦ " + st.cost, seller: "станция", have: ownSeeds(k) });
           act["st:" + k] = function () {
             var have = bagOf(k), d = infoBox(box, st.name, [describe(st), "Станция продаёт базовые семена всегда. У тебя: " + (have ? have.count : 0) + "."]);
-            var acts = el("div", "invacts");
-            [1, 5].forEach(function (n) {
-              acts.appendChild(btn(n + " шт · ✦ " + st.cost * n, n === 1 ? "" : "ghost", function (ev) {
-                var cur = F.state, cost = st.cost * n;
-                if (cur.dust < cost) { haptic("error"); bumpDust(true); return toast("Не хватает звёздной пыли"); }
-                haptic("success"); buyFx(ev.currentTarget, "+" + n + " " + plural(n, "семя", "семени", "семян"), "−✦ " + cost);
-                cur.dust -= cost; addToBag(k, n); renderFarm(); renderShopTab();
-                farmCall("/api/farm/seeds", { crop: k, n: n }).catch(function () {});
-              }));
-            });
-            acts.appendChild(btn("Подробнее", "ghost", function () { seedSheet(st); })); d.appendChild(acts);
+            seedPurchaseControls(d, 20, st.cost, function (b, n) {
+              var cur = F.state, cost = st.cost * n;
+              if (cur.dust < cost) { haptic("error"); bumpDust(true); return toast("Не хватает звёздной пыли"); }
+              haptic("success"); buyFx(b, seedQuantity(n), "−✦ " + formatGameNumber(cost));
+              cur.dust -= cost; addToBag(k, n); renderFarm(); renderShopTab();
+              farmCall("/api/farm/seeds", { crop: k, n: n }).catch(function () {});
+            }, st);
           };
         });
         (m ? m.offers : []).forEach(function (o) {
@@ -8698,9 +8698,12 @@
           else act[key] = function () {
             var tier = SEEDTIER[st.tier] || SEEDTIER.common;
             var d = st.odd ? infoBox(box, st.name, ["Продаёт " + o.seller + "."]) : infoBox(box, st.name + " · " + strainCode(st), [tier[0] + " · продаёт " + o.seller, describe(st)]);
-            var acts = el("div", "invacts"), b = btn("Купить за ✦ " + formatGameNumber(op), "", function () { buyWare(b, o.pub, st.id, "seed", op, "+1 семя", "Куплено: " + st.name + " — семя в инвентаре"); });
-            acts.appendChild(b); if (!st.odd) acts.appendChild(btn("Подробнее", "ghost", function () { seedSheet(st, { foreign: true, bonuses: m.bonuses, buy: function () { b.click(); } }); }));
-            d.appendChild(acts); if (st.id === "anomaly") oddWarn(d, b);
+            if (st.odd) {
+              var acts = el("div", "invacts"), b = btn("Купить за ✦ " + formatGameNumber(op), "", function () { buyWare(b, o.pub, st.id, "seed", op, seedQuantity(1), "Странное семя — в инвентаре"); });
+              acts.appendChild(b); d.appendChild(acts); if (st.id === "anomaly") oddWarn(d, b);
+            } else seedPurchaseControls(d, o.count, op, function (b, n) {
+              buyWare(b, o.pub, st.id, "seed", op, seedQuantity(n), "Куплено: " + st.name + " ×" + n, n);
+            }, st, m.bonuses);
           };
         });
       } else {
@@ -8805,14 +8808,33 @@
     if (oc.bag > 0) d.insertBefore(el("div", "sub", "У тебя уже два странных семени: купишь третье — одно из твоих пропадёт."), d.lastChild);
     else { d.insertBefore(el("div", "sub", "Оба странных растения уже растут — третьему места нет."), d.lastChild); if (b) b.disabled = true; }
   }
-  function buyWare(b, pub, id, kind, price, gain, done) {
+  function seedQuantity(n) { return "+" + n + " " + plural(n, "семя", "семени", "семян"); }
+  function seedPurchaseControls(box, count, price, buy, st, bonuses) {
+    var qty = el("div"); box.appendChild(qty);
+    qtyBox(qty, {
+      max: function () { return Math.min(count, Math.floor(((F.state && F.state.dust) || 0) / price), Math.floor(Number.MAX_SAFE_INTEGER / price)); },
+      empty: "Не хватает звёздной пыли",
+      acts: [{
+        t: function (n) { return "Купить " + n + " шт · ✦ " + formatGameNumber(n * price); },
+        run: function (n, b) { buy(b, n); return false; }
+      }]
+    });
+    box.appendChild(btn("Подробнее", "ghost", function () {
+      seedSheet(st, bonuses ? { foreign: true, bonuses: bonuses, buyLabel: "К выбору количества", buy: function () {
+        qty.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      } } : undefined);
+    }));
+  }
+  function buyWare(b, pub, id, kind, price, gain, done, n) {
     if (shopPurchasePending) return;
-    if (F.state.dust < price) { haptic("error"); bumpDust(true); return toast("Не хватает звёздной пыли"); }
+    n = n || 1;
+    var total = price * n, label = b.textContent;
+    if (F.state.dust < total) { haptic("error"); bumpDust(true); return toast("Не хватает звёздной пыли"); }
     shopPurchasePending = true;
     haptic("light"); b.disabled = true; b.textContent = "Покупаю…";
     var active = marketKey();
     var keys = kind === "seed" ? ["seed", "strain:" + id] : [catOf(id)];
-    call("/api/farm/buy", { pub: pub, strain: id, kind: kind, price: price }).then(function (r) {
+    call("/api/farm/buy", { pub: pub, strain: id, kind: kind, price: price, n: n }).then(function (r) {
       var stillHere = F.shopTab === "buy" && !$("farm-shop").hidden && active === marketKey();
       if (r.error) {
         toast(r.error);
@@ -8828,11 +8850,11 @@
         var list = kind === "seed" ? m.offers : m.items;
         var index = list.findIndex(function (offer) { return offer.pub === pub && (offer.strain || offer.item) === id; });
         if (index < 0) return;
-        var remaining = r.remaining == null ? list[index].count - 1 : r.remaining;
+        var remaining = r.remaining == null ? list[index].count - n : r.remaining;
         if (remaining > 0) list[index].count = remaining;
         else list.splice(index, 1);
       });
-      if (stillHere) { haptic("success"); buyFx(b, gain, "−✦ " + formatGameNumber(price)); F.shopSel = null; }
+      if (stillHere) { haptic("success"); buyFx(b, gain, "−✦ " + formatGameNumber(total)); F.shopSel = null; }
       toast(r.odd_evicted ? "Куплено. Одно старое странное семя пропало" : done);
       setFarm(r.farm);
     }).catch(function (e) {
@@ -8840,7 +8862,7 @@
       loadFarm().catch(function () {});
     }).finally(function () {
       shopPurchasePending = false;
-      if (b.isConnected) { b.disabled = false; b.textContent = "Купить за ✦ " + formatGameNumber(price); }
+      if (b.isConnected) { b.disabled = false; b.textContent = label; }
     });
   }
 
@@ -9193,8 +9215,12 @@
       wares.push({ key: "s:" + it.strain, icon: seedIconOf(st), tag: "✦ " + formatGameNumber(vp), qty: "×" + it.count });
       act["s:" + it.strain] = function () {
         var tier = SEEDTIER[st.tier] || SEEDTIER.common, d = st.odd ? infoBox(box, st.name, []) : infoBox(box, st.name + " · " + strainCode(st), [tier[0] + " · семена", describe(st)]);
-        var a = el("div", "invacts"), b = btn("Купить за ✦ " + formatGameNumber(vp), "", function () { buyHere(b, st.id, "seed", vp, "Куплено: " + st.name + " — семя в инвентаре"); });
-        a.appendChild(b); if (!st.odd) a.appendChild(btn("Подробнее", "ghost", function () { seedSheet(st, { foreign: true, bonuses: v.bonuses, buy: function () { b.click(); } }); })); d.appendChild(a); if (st.id === "anomaly") oddWarn(d, b);
+        if (st.odd) {
+          var a = el("div", "invacts"), b = btn("Купить за ✦ " + formatGameNumber(vp), "", function () { buyHere(b, st.id, "seed", vp, "Странное семя — в инвентаре"); });
+          a.appendChild(b); d.appendChild(a); if (st.id === "anomaly") oddWarn(d, b);
+        } else seedPurchaseControls(d, it.count, vp, function (b, n) {
+          buyHere(b, st.id, "seed", vp, "Куплено: " + st.name + " ×" + n, n);
+        }, st, v.bonuses);
       };
     });
     (v.stall || []).forEach(function (x) {
@@ -9213,14 +9239,30 @@
     if (sel && !act[sel]) sel = F.visitSel = null;
     shelf(box, wares, sel, pick);
     if (sel) act[sel](); else box.appendChild(el("div", "farm-note left", "Нажми на товар, чтобы посмотреть и купить."));
-    function buyHere(b, id, kind, price, done) {
-      if (F.state && F.state.dust < price) { haptic("error"); return toast("Не хватает звёздной пыли"); }
+    function buyHere(b, id, kind, price, done, n) {
+      if (shopPurchasePending) return;
+      n = n || 1;
+      if (F.state && F.state.dust < price * n) { haptic("error"); return toast("Не хватает звёздной пыли"); }
+      var label = b.textContent;
+      shopPurchasePending = true;
       haptic("light"); b.disabled = true; b.textContent = "Покупаю…";
-      call("/api/farm/buy", { pub: pub, strain: id, kind: kind }).then(function (r) {
-        if (r.error) { toast(r.error); b.disabled = false; b.textContent = "Купить за ✦ " + price; return; }
-        haptic("success"); toast(r.odd_evicted ? "Куплено. Одно старое странное семя пропало" : done); setFarm(r.farm); F.visitSel = null;
-        F.visiting.strains = r.strains; renderShop(pub, r);
-      }).catch(function (e) { toast("Не получилось: " + e.message); b.disabled = false; b.textContent = "Купить за ✦ " + price; });
+      var stillHere = function () { return F.visiting && F.visiting.pub === pub && !$("farm-visit").hidden; };
+      call("/api/farm/buy", { pub: pub, strain: id, kind: kind, price: price, n: n }).then(function (r) {
+        if (r.error) {
+          toast(r.error);
+          if (r.market_changed && stillHere()) return call("/api/farm/visit", { pub: pub }).then(function (fresh) {
+            if (!fresh.error && stillHere()) renderShop(pub, fresh);
+          });
+          return;
+        }
+        haptic("success"); toast(r.odd_evicted ? "Куплено. Одно старое странное семя пропало" : done); setFarm(r.farm);
+        if (stillHere()) { F.visitSel = null; F.visiting.strains = r.strains; renderShop(pub, r); }
+      }).catch(function (e) {
+        toast("Не получилось: " + e.message);
+      }).finally(function () {
+        shopPurchasePending = false;
+        if (b.isConnected) { b.disabled = false; b.textContent = label; }
+      });
     }
   }
 
@@ -9325,7 +9367,7 @@
       var now = farmNow();
       F.visiting = { pub: pub, seed: parseInt(pub.slice(0, 6), 16), rain_until: v.rain_until, plots: v.plots, odd_win: v.odd_win, odd_for: v.odd_for, odd_near: v.odd_near,
                      strains: v.strains, dry_limit: v.dry_limit, weather: v.weather, showers: v.showers,
-                     builds: v.builds || [], jobs: v.jobs || [], levels: v.levels || {}, mono: v.mono, marks: v.marks || [], boost: v.boost || [], roof: v.roof, yard: v.yard };   // постройки и оформление соседа — иначе анимация показывает стандартный двор
+                     builds: v.builds || [], jobs: v.jobs || [], levels: v.levels || {}, mono: v.mono, monos: v.monos, marks: v.marks || [], boost: v.boost || [], roof: v.roof, yard: v.yard };   // постройки и оформление соседа — иначе анимация показывает стандартный двор
       show("farm-visit"); $("vtitle").textContent = v.name;
       drawFarm($("visitcv"), F.visiting.seed, v.plots, now, Date.now(), v.rain_until > now, v.strains, v.dry_limit, false, v);
       renderPlots($("visitplots"), v.plots, now, false, v.strains, v.dry_limit);

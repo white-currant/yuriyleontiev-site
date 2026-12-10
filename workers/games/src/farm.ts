@@ -361,13 +361,30 @@ const TZ = 3 * 3600, DAY = 86400;
 // Границы сезона по игровым суткам. 14 января входит в сезон.
 const WINTER_START = Date.UTC(2026, 11, 4) / 1000 - TZ;
 const WINTER_END = Date.UTC(2027, 0, 15) / 1000 - TZ;
+// Сохраняем расклад погоды за прошедшие дни: по нему рассчитывается рост.
+const MORE_FULL_MOON = Date.UTC(2026, 11, 11) / 1000 - TZ;
 const winterAt = (t: number) => t >= WINTER_START && t < WINTER_END;
+function weatherWeights(t: number) {
+  const weights = winterAt(t) ? WINTER_WEATHER : WEATHER;
+  if (t < MORE_FULL_MOON) return weights;
+  return {
+    ...weights,
+    clear: { ...weights.clear, w: weights.clear.w - 10 },
+    fullmoon: { ...weights.fullmoon, w: weights.fullmoon.w + 10 },
+  };
+}
 const dayStart = (t: number) => Math.floor((t + TZ) / DAY) * DAY - TZ;     // начало суток по Минску
 function rawWeather(d: number, salt: string) {
   let h = 2166136261;
   for (const ch of `moonfarm:${salt}:${d}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
-  const weights = winterAt(d * DAY - TZ) ? WINTER_WEATHER : WEATHER;
-  let x = (h % 1000) / 1000 * Object.values(weights).reduce((a, w) => a + w.w, 0);
+  const t = d * DAY - TZ, weights = weatherWeights(t);
+  // Перемешиваем разряды хеша, чтобы соседние числа в дате не группировали одну погоду.
+  if (t >= MORE_FULL_MOON) {
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    h = (h ^ (h >>> 16)) >>> 0;
+  }
+  let x = (t >= MORE_FULL_MOON ? h / 0x100000000 : (h % 1000) / 1000) * 100;
   for (const [k, w] of Object.entries(weights)) { x -= w.w; if (x < 0) return k; }
   return "clear";
 }
@@ -383,8 +400,8 @@ export function weatherOn(t: number) {
 }
 function weatherForDay(t: number) {
   const id = weatherOn(t), winter = winterAt(t), from = dayStart(t);
-  const info = (winter ? WINTER_WEATHER : WEATHER)[id];
-  return { id, ...info, winter, from, until: from + DAY };
+  const weights = weatherWeights(t);
+  return { id, ...weights[id], winter, from, until: from + DAY, weights: Object.fromEntries(Object.entries(weights).map(([key, info]) => [key, info.w])) };
 }
 export function weatherView(t: number) {
   return { today: weatherForDay(t), tomorrow: weatherForDay(t + DAY), winter_until: WINTER_END };
@@ -587,7 +604,7 @@ const MONO_OF: Record<string, string> = { sun: "solstice", berry: "constellation
   moss: "moss" };   // лунная расцветка любых видов — то же событие, что и сплошной мох (его правка 2026-11-18)
 const COMET_RAIN_X = 2;
 const FIRE_FOR = 6 * 3600;                                   // Огненная ночь: сколько горят грядки (его правка 2026-11-15)                                      // осколков в сумме — вдвое от цены всех растений на ферме
-const MONO_CHANCE = 0.15;                                    // у всех больших событий один шанс — 15% (его решение 2026-11-15; разный шанс он не просил)                                    // большие события — не наверняка: жребий раз в сутки на ферму (сначала у мха, потом у всех — его правки 2026-11-15)
+const MONO_CHANCE = 0.15;                                    // отдельный суточный жребий для каждого события
 const MOSS_FOR = DAY, MOSS_DUST = 8;                         // мох держится сутки; комочков в сумме — по 8 пыли за открытую грядку
 async function mossNow(uid: number) { return (await q("SELECT 1 FROM f_mono WHERE user = ? AND kind = 'moss' AND until > ?", [uid, now()])).length > 0; }
 async function mossEnd(uid: number) {                       // мох отцвёл — раскатать комочки (один раз на событие)
@@ -619,10 +636,11 @@ async function monoView(uid: number) {
   const all = await q("SELECT idx, kind, n, until FROM f_monomark WHERE user = ? ORDER BY n", [uid]);
   const gone = (r: any[]) => Number(r[3]) > 0 && Number(r[3]) <= t && String(r[1]) !== "mythripe";
   if (all.some(gone)) await q("DELETE FROM f_monomark WHERE user = ? AND until > 0 AND until <= ? AND kind != 'mythripe'", [uid, t]);
-  const [m] = await q("SELECT kind, started, until FROM f_mono WHERE user = ? AND until > ? ORDER BY started DESC LIMIT 1", [uid, t]);
+  const monos = (await q("SELECT kind, started, until FROM f_mono WHERE user = ? AND until > ? ORDER BY started DESC", [uid, t]))
+    .map(([kind, started, until]) => ({ kind: String(kind), started: Number(started), until: Number(until) }));
   const marks = all.filter((r) => !gone(r))
     .map(([idx, kind, n, until]) => ({ idx: Number(idx), kind: String(kind), n: Number(n), until: Number(until) }));
-  return { mono: m ? { kind: String(m[0]), started: Number(m[1]), until: Number(m[2]) } : null, marks, boost: await boostOf(uid), odd_win: await oddWin(uid), odd_for: ODD_FOR, odd_near: ODD_NEAR };
+  return { mono: monos[0] || null, monos, marks, boost: await boostOf(uid), odd_win: await oddWin(uid), odd_for: ODD_FOR, odd_near: ODD_NEAR };
 }
 async function mythSeed(uid: number) {                         // мифический вариант случайного растения: из станции или из своего мешка
   const inv = (await q("SELECT strain FROM f_inv WHERE user = ? AND count > 0", [uid])).map((r) => String(r[0]));
@@ -647,11 +665,12 @@ async function checkMono(uid: number) {
   const kind = allMoss ? "moss" : colors.size === 1 ? MONO_OF[String([...colors][0])] : "";
   if (!kind) return null;
   if (kind === "fire" && weatherOn(t) === "shower") return null;   // Огненная ночь в ливень не начинается (его решение 2026-11-19); жребий дня не тратится
-  if ((await q("SELECT 1 FROM f_mono WHERE user = ? AND started > ?", [uid, t - MONO_EVERY])).length) return null;
-  {                                                            // любое большое событие — по жребию, один раз в сутки на ферму (его правка 2026-11-15):
-    const roll = "monoroll:" + Math.floor((t + TZ) / DAY);    //   сколько ни пересаживай, второй попытки сегодня нет
-    if ((await q("SELECT 1 FROM f_evlog WHERE user = ? AND kind IN (?, ?)", [uid, roll, "mossroll:" + Math.floor((t + TZ) / DAY)])).length) return null;
-    await q("INSERT INTO f_evlog (user, kind, at) VALUES (?, ?, ?)", [uid, roll, t]);
+  if ((await q("SELECT 1 FROM f_mono WHERE user = ? AND kind = ? AND started > ? LIMIT 1", [uid, kind, t - MONO_EVERY])).length) return null;
+  {
+    const day = Math.floor((t + TZ) / DAY), roll = "monoroll:" + kind + ":" + day;
+    if (!(await q(`INSERT INTO f_evlog (user, kind, at)
+      SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM f_evlog WHERE user = ?1 AND kind IN (?2, ?4)) RETURNING 1`,
+      [uid, roll, t, kind === "moss" ? "mossroll:" + day : null])).length) return null;
     if (Math.random() >= (WTEST.moss >= 0 ? WTEST.moss : MONO_CHANCE)) return null;
   }
   const until = t + (kind === "solstice" ? SOLSTICE_FOR : kind === "constellation" ? CONST_FOR : kind === "moss" ? MOSS_FOR : kind === "fire" ? FIRE_FOR : DAY);
@@ -833,7 +852,7 @@ function farmReads(uid: number, t: number, light: boolean): [string, any[]][] {
     ["SELECT roof FROM f_style WHERE user = ?", [uid]],
     ["SELECT item, price FROM f_prices WHERE user = ?", [uid]],
     ["SELECT idx, kind, n, until FROM f_monomark WHERE user = ? ORDER BY n", [uid]],
-    ["SELECT kind, started, until FROM f_mono WHERE user = ? AND until > ? ORDER BY started DESC LIMIT 1", [uid, t]],
+    ["SELECT kind, started, until FROM f_mono WHERE user = ? AND until > ? ORDER BY started DESC", [uid, t]],
     ["SELECT MAX(id) FROM f_feed WHERE actor != ? AND at > ?", [uid, t - 3 * DAY]],
     ["SELECT slot, items, reward, until, ready FROM f_orders WHERE user = ?", [uid]],
     ["SELECT 1 FROM f_evlog WHERE user = ? AND kind = ?", [uid, "ordskip:" + Math.floor((t + TZ) / DAY)]],
@@ -2524,7 +2543,43 @@ async function buyItem(u: any, seller: number, pub: string, item: string, myName
   return { ok: true, price, remaining: Number(sale[0]), ...(await visit(u, pub)), farm: await farmState(u) };
 }
 
-export async function buy(u: any, pub: string, strain: string, myName: string, kind = "seed", expectedPrice?: number) {
+async function buyListedSeeds(u: any, seller: number, pub: string, strain: string, myName: string, n: number, unitPrice: number, override: number | null) {
+  const price = n * unitPrice;
+  if (!Number.isSafeInteger(price) || price < 1) return { error: "Слишком большая сумма покупки" };
+  const t = now();
+  // D1 выполняет пакет в одной транзакции. Если первая команда не забрала товар,
+  // changes() оставляет баланс, инвентарь и продажи без изменений.
+  const [stock] = await DB.batch([
+    DB.prepare(`UPDATE f_inv SET count = count - ?1, listed = listed - ?1
+      WHERE user = ?2 AND strain = ?3 AND listed >= ?1 AND count >= ?1
+        AND EXISTS (SELECT 1 FROM f_farms WHERE user = ?4 AND dust >= ?5)
+        AND (SELECT price FROM f_prices WHERE user = ?2 AND item = 's:' || ?3) IS ?6
+      RETURNING listed`).bind(n, seller, strain, u.id, price, override),
+    DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust - ? WHERE user = ? AND changes() = 1")
+      .bind(dustContext("market_buy_seed", { item: strain, seller, n, unitPrice }), price, u.id),
+    DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust + ? WHERE user = ? AND changes() = 1")
+      .bind(dustContext("market_sell_seed", { item: strain, buyer: u.id, n, unitPrice }), price, seller),
+    DB.prepare(`INSERT INTO f_inv (user, strain, count, listed) SELECT ?, ?, ?, 0 WHERE changes() = 1
+      ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count`).bind(u.id, strain, n),
+    DB.prepare(`INSERT INTO f_sales (seller, buyer_name, strain, price, at)
+      SELECT ?, ?, ?, ?, ? WHERE changes() = 1`).bind(seller, myName, strain, price, t),
+    DB.prepare(`DELETE FROM f_evlog WHERE user = ?1 AND kind = ?2 AND changes() = 1
+      AND EXISTS (SELECT 1 FROM f_inv WHERE user = ?1 AND strain = ?3 AND count = ?4)`)
+      .bind(u.id, SEED_DROP_KEY + strain, strain, n),
+  ]);
+  const sale = stock.results[0];
+  if (!sale) {
+    const [wallet] = await q("SELECT dust FROM f_farms WHERE user = ?", [u.id]);
+    if (Number(wallet?.[0]) < price) return { error: "Не хватает звёздной пыли" };
+    return { error: "Цена или остаток изменились. Проверь предложение.", market_changed: true };
+  }
+  await logFeed("buy", u.id, seller, strain, n).catch((e) => console.error("seed purchase feed", e));
+  return { ok: true, price, remaining: Number(sale.listed), ...(await visit(u, pub)), farm: await farmState(u) };
+}
+
+export async function buy(u: any, pub: string, strain: string, myName: string, kind = "seed", expectedPrice?: number, n = 1) {
+  if (!Number.isSafeInteger(n) || n < 1) return { error: "Укажи количество семян" };
+  if (n !== 1 && (kind !== "seed" || pub === ANOM_PUB || strain === "anomaly")) return { error: "Этот товар покупается по одному" };
   if (pub === ANOM_PUB) return strain === "anomaly" ? buyAnomaly(u, expectedPrice) : { error: "Такого товара нет" };
   const [f] = await q("SELECT user FROM f_farms WHERE pub = ?", [pub]);
   if (!f || Number(f[0]) === u.id) return { error: "Лавка не найдена" };
@@ -2535,8 +2590,12 @@ export async function buy(u: any, pub: string, strain: string, myName: string, k
   await ensureFarm(u);
   const full = strain === "anomaly" && (await oddHeld(u.id)) >= ODD_PER_USER;
   if (full && !(await oddEvictable(u.id))) return { error: ODD_FULL };
-  const price = sellerPrice(s.price!, (await ownPrices(Number(f[0])))["s:" + strain]);
+  const seller = Number(f[0]);
+  const [override] = await q("SELECT price FROM f_prices WHERE user = ? AND item = ?", [seller, "s:" + strain]);
+  const priceOverride = override ? Number(override[0]) : null;
+  const price = sellerPrice(s.price!, priceOverride);
   if (expectedPrice != null && price !== expectedPrice) return { error: "Цена изменилась. Проверь новую цену.", market_changed: true };
+  if (strain !== "anomaly") return buyListedSeeds(u, seller, pub, strain, myName, n, price, priceOverride);
   if (!(await q("UPDATE f_farms SET dust_context = ?, dust = dust - ? WHERE user = ? AND dust >= ? RETURNING 1", [dustContext("market_buy_seed", { item: strain, seller: Number(f[0]) }), price, u.id, price])).length)
     return { error: "Не хватает звёздной пыли" };
   // товар забирает ровно один покупатель; не вышло — пыль возвращаем
