@@ -694,7 +694,8 @@ async function checkMono(uid: number) {
       ...plots.flatMap((p) => [DB.prepare("DELETE FROM f_plots WHERE user = ? AND idx = ?").bind(uid, Number(p[0])),
         DB.prepare("INSERT OR REPLACE INTO f_plotev (user, idx, kind, at, until) VALUES (?, ?, 'crater', ?, 1)").bind(uid, Number(p[0]), t),
         DB.prepare("INSERT OR REPLACE INTO f_cratercrop (user, idx, crop) VALUES (?, ?, ?)").bind(uid, Number(p[0]), String(p[1]))]),
-      DB.prepare("DELETE FROM f_monomark WHERE user = ?").bind(uid),
+      // Звёзды Созвездия привязаны к грядкам. Остальные отметки относятся к погибшим посадкам.
+      DB.prepare("DELETE FROM f_monomark WHERE user = ? AND idx < ? AND kind != 'star'").bind(uid, open),
       ...spots.map(([x, y], j) => { const d = j === spots.length - 1 ? left : Math.max(1, Math.round(total * w[j] / sumW)); left -= d;
         return DB.prepare("INSERT INTO f_stars (user, x, y, dust, at) VALUES (?, ?, ?, ?, ?)").bind(uid, x + Math.round(Math.random() * 6 - 3), y + Math.round(Math.random() * 4 - 2), Math.max(1, d), t); })]);
     out.dust = total;
@@ -1046,10 +1047,11 @@ export async function dig(u: any, idx: number) {
   if (!(idx >= 0 && idx < PLOTS_MAX)) return { error: "Нет такой грядки" };
   await ensureFarm(u);
   const EVD = await plotEvents(u.id);
+  if (EVD[idx]?.kind === "crater") return { error: "Сначала убери кратер" };
   if (EVD[idx] && (EVD[idx].kind === "burning" || EVD[idx].kind === "coal")) return { error: EVD[idx].kind === "burning" ? "Грядка горит — потуши её лейкой" : "Сначала забери уголь" };
   const del = await q("DELETE FROM f_plots WHERE user = ? AND idx = ? RETURNING crop, planted, water_until", [u.id, idx]);
   await q("DELETE FROM f_honey WHERE user = ? AND idx = ?", [u.id, idx]);
-  await q("DELETE FROM f_plotev WHERE user = ? AND idx = ? AND kind != 'frost'", [u.id, idx]);
+  await q("DELETE FROM f_plotev WHERE user = ? AND idx = ? AND kind NOT IN ('frost', 'crater')", [u.id, idx]);
   // дикий мох (вырос сам, пока мох захватил ферму — семя не тратилось): выкопал — семени нет (дюп, сообщил Askat 2026-11-16)
   const wild = (await q("DELETE FROM f_monomark WHERE user = ? AND idx = ? AND kind = 'wild' RETURNING 1", [u.id, idx])).length > 0;
   await q("DELETE FROM f_monomark WHERE user = ? AND idx = ? AND kind IN ('g2', 'gseed', 'gcross')", [u.id, idx]);          // самоцветная пыль пропадает вместе с растением
@@ -1316,7 +1318,8 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
     return { withered: true, farm: await farmState(u) };
   }
   if (s && s.odd) await q("INSERT INTO f_evlog (user, kind, at) SELECT ?, 'odd:reaped', ? WHERE NOT EXISTS (SELECT 1 FROM f_evlog WHERE user = ? AND kind = 'odd:reaped')", [u.id, t, u.id]);   // первое странное собрано — гости дальше видят его как есть
-  const marks = (await q("DELETE FROM f_monomark WHERE user = ? AND idx = ? AND kind IN ('star', 'myth', 'wild', 'g2', 'gseed', 'gcross') RETURNING kind", [u.id, idx])).map((r) => String(r[0]));
+  const marks = (await q("DELETE FROM f_monomark WHERE user = ? AND idx = ? AND kind IN ('star', 'myth', 'wild', 'g2', 'gseed', 'gcross') RETURNING kind, until", [u.id, idx]))
+    .filter(([kind, until]) => kind !== "star" || Number(until) > t).map(([kind]) => String(kind));
   const rain = (await rainUntil()) > t;
   const double = s.bonus === "rich" && Math.random() < 0.25;
   // урожай идёт в амбар (решение 2026-11-14): превратить в звёздную пыль (по цене сорта) или пустить на кухню

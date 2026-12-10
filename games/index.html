@@ -2955,7 +2955,12 @@
   function showers() { var f = farmOf() || F.state; return (f && f.showers) || []; }
   function boosts() { var f = farmOf(); return (f && f.boost) || []; }
   function marksOf(f) { return (f && f.marks) || []; }
-  function marksAt(i, f) { return marksOf(f || F.state).filter(function (m) { return m.idx === i; }).map(function (m) { return m.kind; }); }
+  function liveStar(mark, now) { return mark.kind === "star" && mark.until > now; }
+  function marksAt(i, f) {
+    var now = farmNow();
+    return marksOf(f || F.state).filter(function (m) { return m.idx === i && (m.kind !== "star" || liveStar(m, now)); })
+      .map(function (m) { return m.kind; });
+  }
   function near4(i) { return [i - 3, i + 3, i % 3 ? i - 1 : -1, i % 3 < 2 ? i + 1 : -1].filter(function (x) { return x >= 0 && x < 9; }); }
   function mythNear(i, f) { f = f || F.state; return near4(i).some(function (j) { var p = f.plots[j]; return p && p.crop && f.strains[p.crop] && f.strains[p.crop].myth; }); }
   function farmWeather(f, now) {
@@ -4704,7 +4709,7 @@
     if (!f) return [];
     return (f.monos || (f.mono ? [f.mono] : [])).filter(function (m) {
       if (m.until <= now) return false;
-      if (m.kind === "constellation") return marksOf(f).some(function (k) { return k.kind === "star"; });
+      if (m.kind === "constellation") return marksOf(f).some(function (k) { return liveStar(k, now); });
       if (m.kind === "fire") return (f.plots || []).some(function (p) { return p && (p.coal || p.burning); });
       if (m.kind === "comet") return (f.plots || []).some(function (p) { return p && p.big; }) || !!(f.stars || []).length;
       return true;
@@ -4930,7 +4935,7 @@
   }
   function drawFxLayer(cv, f, now, t) {
     var L = fxLayer(cv), events = activeMonos(f, now), sun = events.some(function (e) { return e.kind === "solstice"; }), ss = (f && f.strains) || {};
-    var stars = marksOf(f).filter(function (k) { return k.kind === "star" && BC[k.idx]; }).sort(function (a, b) { return a.n - b.n; });
+    var stars = marksOf(f).filter(function (k) { return liveStar(k, now) && BC[k.idx]; }).sort(function (a, b) { return a.n - b.n; });
     var myth = ((f && f.plots) || []).filter(function (p) { return p && p.crop && ss[p.crop] && ss[p.crop].myth && BC[p.idx]; });
     var near = myth.length ? marksOf(f).filter(function (k) { return k.kind === "myth" && BC[k.idx]; }) : [];
     var mossy = events.some(function (e) { return e.kind === "moss"; }), fire = events.some(function (e) { return e.kind === "fire"; }) && ((f && f.plots) || []).some(function (p) { return p && p.burning; });
