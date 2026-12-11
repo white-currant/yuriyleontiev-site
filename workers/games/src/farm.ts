@@ -1393,7 +1393,7 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
     [u.id, u.id, t, t - SACK_TIME]);
   const hasBarn = !!Number(barnFlag);
   const landed = idx !== 4 && !all.some(([i]) => Number(i) === 4) && !["coal","crater","burning"].includes(EV[4]?.kind);
-  const sackFert = landed && sackType != null ? (sackType === 1 && Math.random() < .25 ? 3 : 2) : 0;
+  const sackFert = landed && sackType != null ? (sackType === 1 && Math.random() < .25 ? 4 : 3) : 0;
   const cometDust = evHere === "comet" ? COMET_DUST_X * s.dust : 0;      // комета: прибавка пыли сразу, сверх урожая
   const mythDust = mythNear ? crop * s.dust * 2 : 0;
   const dust = (hasBarn ? 0 : crop * s.dust) + cometDust + mythDust;

@@ -134,8 +134,8 @@ test("Селекционер скрещивается даже по диагон
   const result = await farm.harvest(player,0);
   assert.equal(result.hybrid.parents[1], "Мешок селекционера");
   assert.equal(result.hybrid.dust, Math.round(5002*.97));
-  assert.equal(result.sackFert,2);
-  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[2]]);
+  assert.equal(result.sackFert,3);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[3]]);
   assert.deepEqual(await q("SELECT * FROM f_inv WHERE strain='winter-sack'"),[]);
   assert.ok((await farm.plant(player,4,"event-berry")).error);
   db.exec("UPDATE f_plots SET grown=1200");
@@ -146,13 +146,13 @@ test("Селекционер скрещивается даже по диагон
   assert.equal((await farm.harvest(player,0)).hybrid,null);
 });
 
-test("Урожай даёт две или три пачки только за успешный сбор, поддерживает короткий ответ", async t => {
+test("Урожай даёт три или четыре пачки только за успешный сбор, поддерживает короткий ответ", async t => {
   const { db, q, advance } = makeFarm(t);
   let roll = .249;
   t.mock.method(Math, "random", () => roll);
   db.exec("INSERT INTO f_strains VALUES ('high','high','{\"dust\":10001}',1); INSERT INTO f_inv VALUES(101,'high',1,0)");
   launch(db);
-  for (const [chance, bonus, total] of [[.249,3,3],[.25,2,5],[.99,2,7]]) {
+  for (const [chance, bonus, total] of [[.249,4,4],[.25,3,7],[.99,3,10]]) {
     roll = chance;
     await farm.plant(player,0,"event-berry");
     assert.ok((await farm.harvest(player,0)).error);
@@ -167,7 +167,7 @@ test("Урожай даёт две или три пачки только за у
   await farm.plant(player,0,"event-berry");
   db.exec("UPDATE f_plots SET grown=1200");
   assert.equal((await farm.harvest(player,0)).sackFert,0);
-  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[7]]);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[10]]);
 });
 
 for (const green of [false,true]) test("Один финальный приз и медаль, мешок " + (green ? "урожая" : "селекционера"), async t => {
