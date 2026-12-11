@@ -174,8 +174,11 @@ for (const green of [false,true]) test("Один финальный приз и 
   launch(db);
   if (green) db.exec("UPDATE f_sacks SET harvest=1");
   advance(7*DAY-1);
+  assert.equal((await farm.achievementsOf(player.id)).some(m=>m.id==="winter_sack"),false);
   assert.ok((await farm.claimSack(player)).error);
   advance(1);
+  assert.equal((await farm.achievementsOf(player.id)).some(m=>m.id==="winter_sack"),true);
+  assert.equal((await farm.achievementsOf(player.id)).find(m=>m.id==="winter_sack").event_at, START+7*DAY);
   const replies = await Promise.all([farm.claimSack(player),farm.claimSack(player)]);
   assert.equal(replies.filter(r=>r.error).length,1);
   assert.equal(replies.find(r=>r.farm).farm.sack,null);

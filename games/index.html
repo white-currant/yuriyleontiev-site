@@ -6061,7 +6061,7 @@
         points.forEach(function (_,i) { picked.add(i); });
         paint(); haptic("success");
         title.textContent = "Подарки получены!";
-        status.textContent = (r.dust ? "+120 000 пыли · " : "") + "+50 удобрений и медаль";
+        status.textContent = (r.dust ? "+120 000 пыли · " : "") + "+50 удобрений · медаль в достижениях";
         collect.style.visibility = "hidden";
         try { localStorage.removeItem(key); } catch (_) {}
       }).catch(function () { status.textContent = "Не удалось подтвердить награду. Проверь соединение и повтори."; })

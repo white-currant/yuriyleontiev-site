@@ -924,7 +924,7 @@ export async function achievementsOf(uid: number) {
     Number(uid) === TEA_PRANK_PLAYER ? teaPrank(uid) : null,
     q(`SELECT kind, started FROM f_mono WHERE user = ?1 AND started <= ?2
       UNION ALL
-      SELECT 'winter_sack', started FROM f_sacks WHERE user = ?1 AND claimed IS NOT NULL
+      SELECT 'winter_sack', started + ${SACK_TIME} FROM f_sacks WHERE user = ?1 AND started + ${SACK_TIME} <= ?2
       UNION ALL
       SELECT 'breeding', started FROM f_breeding_player WHERE user = ?1 AND started <= ?2 AND hybrids >= goal
       ORDER BY started DESC, kind`, [uid, now()]),
