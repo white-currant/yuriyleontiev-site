@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612111321";
+    var BUILD = "202612111704";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -498,7 +498,8 @@
     box-shadow:0 4px #29180d, 0 7px #966536; max-height:45vh; min-height:150px; overflow:auto; touch-action:pan-y; }
   .harvest-pack.multiple .loot-face { height:min(326px,45vh); min-height:0; }
   .loot-face > b { color:#ffda84; }
-  .loot-face > canvas { display:block; width:90px; height:90px; object-fit:contain; margin:12px auto; }
+  .loot-face > canvas, .loot-face > .foilbox { display:block; width:90px; height:90px; object-fit:contain; margin:12px auto; }
+  .loot-face > .foilbox > canvas { width:100%; height:100%; }
   .loot-preview { display:flex; justify-content:center; gap:5px; margin:18px 0 6px; }
   .loot-preview canvas { width:14%; max-width:44px; height:44px; object-fit:contain; }
   .loot-nav { display:flex; align-items:center; justify-content:space-between; gap:8px; }
