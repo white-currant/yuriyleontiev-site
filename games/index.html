@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612111704";
+    var BUILD = "202612120119";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -4079,6 +4079,8 @@
   WINTER_TREE_SPRITE.width = 32; WINTER_TREE_SPRITE.height = 36;
   var WINTER_TREE_SPRITE_CTX = WINTER_TREE_SPRITE.getContext("2d");
   var WINTER_TREE_DRAW_W = 40, WINTER_TREE_DRAW_H = 45;
+  var WINTER_TREE_DRAW_X = WINTER_TREE[0] - WINTER_TREE_DRAW_W / 2;
+  var WINTER_TREE_DRAW_Y = WINTER_TREE[1] + 1 - WINTER_TREE_DRAW_H;
   var TREE_BALL_GROUPS = [
     { name: "Однотонные", options: [
       ["red", "Красные шары", ["#f04f62"]], ["gold", "Золотые шары", ["#f6c052"]],
@@ -4175,13 +4177,15 @@
 
   function garlandTick(t) { return Math.floor(t / 450); }
 
-  function drawFestiveBulb(c, x, y, colors, index, tick, height) {
+  function drawFestiveBulb(c, x, y, colors, index, tick, height, litBulbs) {
     var phase = (tick + index) % 3, color = colors[index % colors.length];
+    var highlight = phase === 1 && height > 1;
     px(c, x, y, 1, height, phase ? color : DIMMED_LIGHT_COLORS[color]);
-    if (phase === 1 && height > 1) px(c, x, y, 1, 1, "#fff6df");
+    if (highlight) px(c, x, y, 1, 1, "#fff6df");
+    if (phase && litBulbs) litBulbs.push({ x: x, y: y, height: height, rgb: parseInt(color.slice(1), 16), highlight: highlight });
   }
 
-  function drawHouseLights(c, x, y, kind, t) {
+  function drawHouseLights(c, x, y, kind, t, litBulbs) {
     var colors = FESTIVE_LIGHTS[kind];
     if (!colors) return;
     var anchors = [[5, 60], [38, 75], [62, 63]], bulb = 0, tick = garlandTick(t);
@@ -4196,7 +4200,7 @@
       for (var i = 1; i < 14; i += 2) {
         var bx = x + Math.round(wire[i][0]), by = y + Math.round(wire[i][1]);
         px(c, bx, by, 1, 1, "#263a40");
-        drawFestiveBulb(c, bx, by + 1, colors, bulb++, tick, 2);
+        drawFestiveBulb(c, bx, by + 1, colors, bulb++, tick, 2, litBulbs);
       }
     });
   }
@@ -4211,7 +4215,7 @@
                     [10, 110, 7, 2], [170, 116, 9, 3], [15, 185, 13, 3],
                     [63, 185, 9, 2], [121, 178, 12, 3], [171, 185, 11, 3]];
 
-  function drawWinterTree(c, x, y, item, snowy, t) {
+  function drawWinterTree(c, x, y, item, snowy, t, litBulbs) {
     var parts = festiveParts(item), ornaments = TREE_ORNAMENTS[parts[0]], lights = FESTIVE_LIGHTS[parts[1]];
     ell(c, x + 1, y, 10, 2, "rgba(22,43,37,.32)");
     px(c, x - 2, y - 6, 5, 7, "#4a3028");
@@ -4238,7 +4242,7 @@
           seg(c, x + a[0], y + a[1], x + b[0], y + b[1], "#173735");
         }
         string.forEach(function (p) {
-          drawFestiveBulb(c, x + p[0], y + p[1], lights, bulb++, tick, 1);
+          drawFestiveBulb(c, x + p[0], y + p[1], lights, bulb++, tick, 1, litBulbs);
         });
       });
     }
@@ -4302,17 +4306,18 @@
     if (hasBuild(kit, "barn")) c.drawImage(L.shed, 0, 0); else drawLot(c, LOTS.barn, own, lotPrice(kit, "barn"));
     c.drawImage(L.back2, 0, 0);
     var festive = winter && kit && kit.yard && kit.yard.winter_tree;
-    if (winter) drawHouseLights(c, 0, 0, festiveParts(festive)[3], t);
+    var festiveMoon = winter && own && wid === "fullmoon";
+    var houseBulbs = festiveMoon ? [] : null, treeBulbs = festiveMoon ? [] : null;
+    if (winter) drawHouseLights(c, 0, 0, festiveParts(festive)[3], t, houseBulbs);
     if (wid === "shower" && !winter) drawPuddles(c, now, penClearing);                // лужи — на земле двора и луга, под заборами и постройками
     if (own) drawPeek(c);                                                          // ночью из-за правого угла дома иногда выглядывает силуэт
     drawMill(c, t, kit, own, now, winter);
     if (winter) {
       WINTER_TREE_SPRITE_CTX.clearRect(0, 0, 32, 36);
-      drawWinterTree(WINTER_TREE_SPRITE_CTX, 16, 35, festive, true, t);
+      drawWinterTree(WINTER_TREE_SPRITE_CTX, 16, 35, festive, true, t, treeBulbs);
       c.save();
       c.imageSmoothingEnabled = false;
-      c.drawImage(WINTER_TREE_SPRITE, WINTER_TREE[0] - WINTER_TREE_DRAW_W / 2, WINTER_TREE[1] + 1 - WINTER_TREE_DRAW_H,
-                  WINTER_TREE_DRAW_W, WINTER_TREE_DRAW_H);
+      c.drawImage(WINTER_TREE_SPRITE, WINTER_TREE_DRAW_X, WINTER_TREE_DRAW_Y, WINTER_TREE_DRAW_W, WINTER_TREE_DRAW_H);
       c.restore();
     }
     drawHive(c, t, kit, own, now, winter);
@@ -4358,7 +4363,7 @@
       px(c, bx, by, 1, 1, "#3a2a1a");
     }
     if (YK.bits.indexOf("fireflies") >= 0) drawFireflies(c, t);
-    if (own) F.lit = wid === "fullmoon" ? farmLights(c, L, kit, now) : null;
+    if (own) F.lit = wid === "fullmoon" ? farmLights(c, L, kit, now, houseBulbs, treeBulbs) : null;
     if (snowfall) drawSnowfall(c, t);
     else if (winter && wid === "shower") drawBlizzard(c, t);
     else if (wid === "shower") {                                                   // лунный ливень (его правки 2026-11-19: приглушённо, но с глубиной; тучи; капли чуть ярче)
@@ -4786,7 +4791,7 @@
   }
   // Огни в полнолуние (его правка 2026-11-16): ночной тон ложится на всю ферму, а огни — окна и фонарик дома, фонари калитки,
   // огонь в печи, светящиеся детали странника — копируются чёткими пикселями поверх него; ниже — та же копия, размытая: ореол их же цвета.
-  function farmLights(c, L, kit, now) {
+  function farmLights(c, L, kit, now, houseBulbs, treeBulbs) {
     // один холст на всё время: новый холст на каждом кадре (8 раз в секунду) Safari со временем не выдерживает —
     // кончается память под холсты, и ферма рисуется кусками (его скрин 2026-11-16)
     var src = c.getImageData(0, 0, FW, FH).data, out = F.litCv || (F.litCv = document.createElement("canvas")); if (out.width !== FW) { out.width = FW; out.height = FH; }
@@ -4803,6 +4808,26 @@
       var SHOPLIT = ["255,209,102", "242,179,61", "255,246,223", "255,210,122", "255,195,90", "159,240,214", "88,194,166"];
       area(SHOP[0] - 32, SHOP[1] - 60, SHOP[0] + 32, SHOP[1] + 2, function (r, g, b) { return SHOPLIT.indexOf(r + "," + g + "," + b) >= 0; });
     }
+    // Ореол окон слегка подкрашивает лампочки дома. Допуск нужен только в их точных координатах.
+    var copyBulbs = function (bulbs, left, top, sx, sy, tolerance) {
+      if (!bulbs) return;
+      bulbs.forEach(function (bulb) {
+        var x0 = left + Math.floor(bulb.x * sx), x1 = left + Math.ceil((bulb.x + 1) * sx) - 1;
+        var y0 = top + Math.floor(bulb.y * sy), y1 = top + Math.ceil((bulb.y + bulb.height) * sy) - 1;
+        var matches = function (r, g, b, rgb) {
+          return Math.abs(r - (rgb >> 16)) <= tolerance &&
+                 Math.abs(g - ((rgb >> 8) & 255)) <= tolerance &&
+                 Math.abs(b - (rgb & 255)) <= tolerance;
+        };
+        area(x0, y0, x1, y1, function (r, g, b) {
+          return matches(r, g, b, bulb.rgb) || (bulb.highlight && matches(r, g, b, 0xfff6df));
+        });
+      });
+    };
+    copyBulbs(houseBulbs, 0, 0, 1, 1, 42);
+    // Ёлка масштабируется из спрайта. Точное совпадение цвета исключает лампочки, закрытые игрушками.
+    copyBulbs(treeBulbs, WINTER_TREE_DRAW_X, WINTER_TREE_DRAW_Y,
+              WINTER_TREE_DRAW_W / WINTER_TREE_SPRITE.width, WINTER_TREE_DRAW_H / WINTER_TREE_SPRITE.height, 0);
     var wa = F.wanderAt;
     if (wa && wa.a > .5) [[WSPR, wa.x, wa.y], [WCASE, wa.cx, wa.cy]].forEach(function (q) { q[0].forEach(function (row, j) { for (var i = 0; i < row.length; i++)
       if ("LgysGrE".indexOf(row[i]) >= 0) area(q[1] + i - 1, q[2] + j - 1, q[1] + i + 1, q[2] + j + 1, function (r, g, b) { return r + g + b > 420; }); }); });   // фонарь, звёзды, склянки, камни, глаза
@@ -5680,7 +5705,7 @@
       var tree = el("button", "plot well winter-tree");
       tree.type = "button";
       tree.style.left = (WINTER_TREE[0] - 12) / FW * 100 + "%";
-      tree.style.top = (WINTER_TREE[1] + 1 - WINTER_TREE_DRAW_H) / FH * 100 + "%";
+      tree.style.top = WINTER_TREE_DRAW_Y / FH * 100 + "%";
       tree.style.width = 24 / FW * 100 + "%";
       tree.style.height = WINTER_TREE_DRAW_H / FH * 100 + "%";
       tree.setAttribute("aria-label", "Украсить рождественскую ёлку");
