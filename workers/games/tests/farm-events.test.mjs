@@ -134,7 +134,8 @@ test("Селекционер скрещивается даже по диагон
   const result = await farm.harvest(player,0);
   assert.equal(result.hybrid.parents[1], "Мешок селекционера");
   assert.equal(result.hybrid.dust, Math.round(5002*.97));
-  assert.equal(result.sackFert,0);
+  assert.equal(result.sackFert,2);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[2]]);
   assert.deepEqual(await q("SELECT * FROM f_inv WHERE strain='winter-sack'"),[]);
   assert.ok((await farm.plant(player,4,"event-berry")).error);
   db.exec("UPDATE f_plots SET grown=1200");
@@ -145,13 +146,13 @@ test("Селекционер скрещивается даже по диагон
   assert.equal((await farm.harvest(player,0)).hybrid,null);
 });
 
-test("Урожай даёт одну или две пачки только за успешный сбор, поддерживает короткий ответ", async t => {
+test("Урожай даёт две или три пачки только за успешный сбор, поддерживает короткий ответ", async t => {
   const { db, q, advance } = makeFarm(t);
   let roll = .249;
   t.mock.method(Math, "random", () => roll);
   db.exec("INSERT INTO f_strains VALUES ('high','high','{\"dust\":10001}',1); INSERT INTO f_inv VALUES(101,'high',1,0)");
   launch(db);
-  for (const [chance, bonus, total] of [[.249,2,2],[.25,1,3],[.99,1,4]]) {
+  for (const [chance, bonus, total] of [[.249,3,3],[.25,2,5],[.99,2,7]]) {
     roll = chance;
     await farm.plant(player,0,"event-berry");
     assert.ok((await farm.harvest(player,0)).error);
@@ -166,7 +167,7 @@ test("Урожай даёт одну или две пачки только за 
   await farm.plant(player,0,"event-berry");
   db.exec("UPDATE f_plots SET grown=1200");
   assert.equal((await farm.harvest(player,0)).sackFert,0);
-  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[4]]);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[7]]);
 });
 
 for (const green of [false,true]) test("Один финальный приз и медаль, мешок " + (green ? "урожая" : "селекционера"), async t => {
@@ -197,9 +198,12 @@ test("Центр занят до подтверждённого сбора, бо
   assert.ok((await farm.harvest(player,4)).error);
   await farm.plant(player,0,"event-berry");
   db.exec("UPDATE f_plots SET grown=1200");
-  assert.equal((await farm.harvest(player,0)).hybrid,null);
+  const beforeLanding = await farm.harvest(player,0);
+  assert.equal(beforeLanding.hybrid,null);
+  assert.equal(beforeLanding.sackFert,0);
   const center = await farm.harvest(player,4);
   assert.equal(center.crop,1);
+  assert.equal(center.sackFert,0);
   assert.equal(center.farm.sack.waiting,false);
   assert.ok((await farm.plant(player,4,"event-berry")).error);
   advance(7*DAY);
@@ -218,6 +222,7 @@ test("Пак из девяти грядок идёт по порядку, пов
   db.exec("UPDATE f_plots SET grown=1200");
   const pack = await farm.harvestPack(player,picks);
   assert.deepEqual(pack.loot.map(r=>r.idx),picks.map(p=>p.idx));
+  assert.ok(pack.loot.every(r=>r.sackFert===0));
   assert.equal(pack.farm_patch.patches.length,9);
   assert.equal(pack.farm_patch.patches.at(-1).dust,46);
   assert.equal(pack.farm_patch.patches.at(-1).seeds[0].count,24);
