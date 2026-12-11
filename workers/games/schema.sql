@@ -382,3 +382,12 @@ BEGIN
   UPDATE f_farms SET dust_context='{"reason":"winter_sack","details":{"shards":12,"unitPrice":10000}}',
     dust=dust+120000 WHERE user=NEW.user AND NEW.harvest=0;
 END;
+
+CREATE TABLE IF NOT EXISTS f_santa_letters (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  user INTEGER NOT NULL REFERENCES f_farms(user) ON DELETE CASCADE,
+  started INTEGER NOT NULL, sent INTEGER NOT NULL,
+  nickname TEXT NOT NULL, username TEXT NOT NULL,
+  wish TEXT NOT NULL CHECK(length(wish) BETWEEN 1 AND 500),
+  UNIQUE(user, started)
+);

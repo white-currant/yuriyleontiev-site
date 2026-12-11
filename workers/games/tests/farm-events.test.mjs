@@ -122,7 +122,7 @@ test("Тип фиксируется на общем старте, учитыва
   launch(db);
   db.prepare("INSERT INTO f_farms(user,pub,created) VALUES(106,'e',?),(107,'f',?)").run(START+30, START+7*DAY);
   assert.deepEqual(await q("SELECT user,harvest FROM f_sacks ORDER BY user"), [[101,0],[102,1],[103,1],[104,1],[105,1],[106,0]]);
-  assert.deepEqual((await farm.farmState(player)).sack, {started:START, until:START+7*DAY, harvest:false, waiting:false});
+  assert.deepEqual((await farm.farmState(player)).sack, {started:START, until:START+7*DAY, harvest:false, waiting:false, letterSent:false});
 });
 
 test("Селекционер скрещивается даже по диагонали, не выдаёт семя мешка и не заменяет посадку", async t => {
@@ -260,4 +260,33 @@ test("Гость видит только приземлившийся мешок
   assert.equal((await farm.visit(guest,"farm")).sack.harvest,true);
   advance(7*DAY);
   assert.equal((await farm.visit(guest,"farm")).sack,undefined);
+});
+
+test("Письмо принимается один раз за неделю, даже пока центр занят", async t => {
+  const {db, q, advance} = makeFarm(t);
+  const user = {...player, username:"garden"};
+  assert.ok((await farm.sendSantaLetter(user,"До начала")).error);
+  await farm.plant(player,4,"event-berry");
+  launch(db);
+  const migration = readFileSync(new URL("../migrations/20261211_santa_letters.sql",import.meta.url),"utf8");
+  db.exec(migration);
+  db.exec("INSERT INTO g_links(user,title,state) VALUES(101,'Мой канал','linked')");
+  for (const wish of ["  ", "x".repeat(501), null, {}, "a\0b"])
+    assert.ok((await farm.sendSantaLetter(user,wish)).error);
+  const first = await farm.farmState(user);
+  assert.equal(first.sack.waiting,true);
+  assert.equal(first.sack.letterSent,false);
+  const results = await Promise.all(["  Хочу ёлку!  ","Замена"].map(w=>farm.sendSantaLetter(user,w)));
+  assert.deepEqual(results,[{sent:true},{sent:true,already:true}]);
+  const state = await farm.farmState(user);
+  assert.equal(state.sack.letterSent,true);
+  assert.ok(!JSON.stringify(state).includes("Хочу ёлку"));
+  assert.deepEqual((await farm.santaLetters(0)).rows,[[1,101,START,START,"Мой канал","garden","Хочу ёлку!"]]);
+  assert.deepEqual((await farm.santaLetters(1)).rows,[]);
+  db.prepare("INSERT INTO f_farms(user,pub,created) VALUES(102,'new',?)").run(START);
+  advance(7*DAY);
+  assert.ok((await farm.sendSantaLetter({id:102},"Поздно")).error);
+  assert.deepEqual(await q("SELECT count(*) FROM f_santa_letters"),[[1]]);
+  advance(301);
+  assert.deepEqual(await farm.santaLetters(1),{done:true,rows:[]});
 });

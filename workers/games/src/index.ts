@@ -531,6 +531,11 @@ async function handle(req: Request, env: any): Promise<Response> {
   if (url.pathname.startsWith("/bot/")) {
     const key = ENV.GAMES_KEY;
     if (!key || req.headers.get("x-games-key") !== key) return json({ error: "key" }, 403);
+    if (req.method === "GET" && url.pathname === "/bot/santa-letters") {
+      const after = Number(url.searchParams.get("after") || 0);
+      if (!Number.isSafeInteger(after) || after < 0) return json({error:"cursor"},400);
+      return json(await farm.santaLetters(after));
+    }
     if (req.method === "GET" && url.pathname === "/bot/cards/ledger") {
       const columns = "seq, card, ev, from_user, to_user, at, info, prev, hash";
       const serialize = ([seq, card, ev, from, to, at, info, prev, hash]: any[]) => ({
@@ -704,6 +709,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/farm/coal": return json(await farm.takeCoal(user, Number(body.idx)));
     case "/api/farm/slimes": return json(await farm.slimesDone(user));
     case "/api/farm/harvest-pack": return json(await farm.harvestPack(user, body.picks, receivedAt));
+    case "/api/farm/santa-letter": return json(await farm.sendSantaLetter(user, body?.wish));
     case "/api/farm/sack/claim": return json(await farm.claimSack(user));
     case "/api/farm/breeding/codes": return json(await farm.breedingCodes(user.id, Number(body?.started)));
     case "/api/farm/breeding/seen": return json(await farm.breedingIntroSeen(user.id, Number(body?.started)));

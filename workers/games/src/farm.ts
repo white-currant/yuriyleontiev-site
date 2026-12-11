@@ -996,11 +996,35 @@ export async function finishTeaPrank(uid: number, slots: unknown) {
 const SACK_TIME = 7 * DAY;
 const SACK_ACTIVE = "EXISTS(SELECT 1 FROM f_sacks WHERE user = ? AND started <= ? AND started > ? AND claimed IS NULL)";
 function sackArgs(uid: number, t: number) { return [uid, t, t - SACK_TIME]; }
-const SACK_SQL = "SELECT started, harvest FROM f_sacks WHERE user = ? AND claimed IS NULL AND started <= ?";
+const SACK_SQL = "SELECT s.started, s.harvest, EXISTS(SELECT 1 FROM f_santa_letters l WHERE l.user=s.user AND l.started=s.started) AS sent FROM f_sacks s WHERE s.user = ? AND s.claimed IS NULL AND s.started <= ?";
 function sackView(rows: any[][]) {
   if (!rows.length) return null;
-  const [start, harvest] = rows[0];
-  return { waiting: false, started: Number(start), until: Number(start) + SACK_TIME, harvest: !!Number(harvest) };
+  const [start, harvest, sent] = rows[0];
+  return { letterSent: !!Number(sent), waiting: false, started: Number(start), until: Number(start) + SACK_TIME, harvest: !!Number(harvest) };
+}
+
+export async function sendSantaLetter(u: any, value: unknown) {
+  const wish = typeof value === "string" ? value.trim() : "";
+  if (!wish || wish.length > 500 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(wish))
+    return { error: "Напиши пожелание до 500 символов." };
+  const t = now();
+  const [saved] = await q(`INSERT INTO f_santa_letters(user,started,sent,nickname,username,wish)
+    SELECT s.user,s.started,?,COALESCE(NULLIF(l.title,''),NULLIF(p.name,''),?),?,?
+    FROM f_sacks s LEFT JOIN g_links l ON l.user=s.user AND l.state='linked'
+    LEFT JOIN g_profiles p ON p.user=s.user
+    WHERE s.user=? AND s.started<=? AND s.started>? AND s.claimed IS NULL
+    ON CONFLICT(user,started) DO NOTHING RETURNING seq`,
+    [t, nameOf(u), u.username || "", wish, u.id, t, t-SACK_TIME]);
+  if (saved) return { sent: true };
+  const [active] = await q(SACK_SQL, [u.id,t]);
+  if (active && Number(active[0])+SACK_TIME > t && Number(active[2])) return { sent: true, already: true };
+  return { error: "Письма можно отправлять только в течение недели подарков." };
+}
+
+export async function santaLetters(after: number) {
+  const [[start] = []] = await q("SELECT started FROM f_sack_event WHERE id=1");
+  const rows = await q("SELECT seq,user,started,sent,nickname,username,wish FROM f_santa_letters WHERE seq>? ORDER BY seq LIMIT 100", [after]);
+  return { rows, done: !!start && now() >= Number(start)+SACK_TIME+300 && rows.length < 100 };
 }
 
 export async function claimSack(u: any) {
@@ -2948,7 +2972,7 @@ export async function forgetFarm(uid: number) {
                      "DELETE FROM f_gifts WHERE to_user = ?", "DELETE FROM f_daily WHERE user = ?", "DELETE FROM f_inv WHERE user = ?", "DELETE FROM f_stall WHERE user = ?", "DELETE FROM f_plotev WHERE user = ?", "DELETE FROM f_evlog WHERE user = ?", "DELETE FROM f_stars WHERE user = ?", "DELETE FROM f_cratercrop WHERE user = ?", "DELETE FROM f_mono WHERE user = ?", "DELETE FROM f_monomark WHERE user = ?", "DELETE FROM f_clumps WHERE user = ?", "DELETE FROM f_notify WHERE user = ?", "DELETE FROM f_orders WHERE user = ?", "DELETE FROM f_chest WHERE user = ?", "DELETE FROM f_prices WHERE user = ?",
                      "DELETE FROM f_sales WHERE seller = ?", "DELETE FROM f_barn WHERE user = ?", "DELETE FROM f_builds WHERE user = ?", "DELETE FROM f_jobs WHERE user = ?",
                      "DELETE FROM f_levels WHERE user = ?", "DELETE FROM f_jobtake WHERE user = ?",
-                     "DELETE FROM f_sacks WHERE user = ?", "DELETE FROM f_breeding_hybrid WHERE user = ?", "DELETE FROM f_breeding_player WHERE user = ?"]) await q(sql, [uid]);
+                     "DELETE FROM f_santa_letters WHERE user = ?", "DELETE FROM f_sacks WHERE user = ?", "DELETE FROM f_breeding_hybrid WHERE user = ?", "DELETE FROM f_breeding_player WHERE user = ?"]) await q(sql, [uid]);
   await q("DELETE FROM f_given WHERE from_user = ? OR to_user = ?", [uid, uid]);
   await q("DELETE FROM f_feed WHERE actor = ? OR target = ?", [uid, uid]);              // из ленты новостей — тоже
   // всё, что добавилось после (его решение 2026-11-20: удалил данные — теряешь всё наигранное): украшения, улей, подземелье…

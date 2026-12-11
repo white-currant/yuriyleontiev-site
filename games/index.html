@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612111246";
+    var BUILD = "202612111321";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -505,6 +505,24 @@
   .loot-face .links .btn { margin:0; padding:6px; font-size:14px; min-height:40px; }
   .loot-face .links .btn:only-child { grid-column:1/-1; }
   .loot-nav .btn { width:25%; margin:0; }
+  #santaBtn { position:absolute; z-index:3; left:12px; top:calc(var(--top) + 50px + var(--breeding-inset, 0px));
+    padding:5px 9px; color:#fff2ce; background:#962d39; border:2px solid #ffd98d; box-shadow:0 2px 0 #391723;
+    font:700 14px/1.3 var(--pix); }
+  #santaBtn::before { content:"✉"; margin-right:5px; }
+  #santaDialog { position:fixed; inset:0; margin:auto; width:min(360px,92vw); max-height:88dvh; overflow:auto;
+    border:3px solid #542e1d; padding:23px 18px 16px; color:#452717; font:16px/1.4 var(--pix);
+    background:repeating-linear-gradient(135deg,#a62f36 0 10px,#fff7de 10px 16px,#196054 16px 26px,#fff7de 26px 32px) top/100% 8px no-repeat,#fff0cd;
+    box-shadow:0 6px 0 #301d24,0 12px 40px #0007; }
+  #santaDialog::backdrop { background:#070920ab; }
+  #santaDialog h3 { margin:0 0 12px; font-size:21px; color:#8e2532; }
+  #santaDialog textarea { display:block; width:100%; margin:12px 0 5px; padding:10px; border:2px solid #bf9362;
+    background:#fffaf0; color:#382216; resize:vertical; font:16px/1.4 system-ui; user-select:text; -webkit-user-select:text; }
+  #santaDialog small { display:block; font-size:13px; color:#714931; }
+  #santaError { color:#962533; font-size:14px; }
+  #santaDialog button { font:700 16px var(--pix); padding:11px; border:2px solid #492715; }
+  #santaClose { float:right; background:transparent; color:#603420; padding:4px 9px !important; }
+  #santaSend { width:100%; margin-top:14px; background:#176449; color:#fff8d8; }
+  #santaSend:disabled { opacity:.55; }
   #sackbar { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; padding:10px 12px;
     background:#572336; color:#fff3cf; border:2px solid #dfac62; font:bold 14px/1.25 system-ui; }
   #sackbar.green { background:#174938; }
@@ -1340,6 +1358,16 @@
   <section class="screen" id="farm" hidden>
     <div class="scene">
       <div class="farm-top" id="farmtop"><button class="exit" type="button" data-go="home" id="farmexit">← Гильдия</button><div class="pills"><button type="button" class="dust-pill gempill" id="gempill" aria-label="Самоцветная пыль" hidden><canvas class="pix" id="gemicon"></canvas><span id="gemn"></span></button><button type="button" class="dust-pill gempill" id="fertpill" aria-label="Удобрение" hidden><canvas class="pix" id="ferticon"></canvas><span id="fertn"></span></button><button type="button" class="dust-pill decorbtn" id="decorbtn" aria-label="Вид фермы"><canvas class="pix" id="decoricon"></canvas></button><button type="button" class="dust-pill rainpill" id="weather" hidden></button><div class="dust-pill" id="dustpill">✦ 0</div></div></div>
+      <button type="button" id="santaBtn" hidden>Письмо</button>
+      <dialog id="santaDialog" aria-labelledby="santaTitle">
+        <button type="button" id="santaClose" aria-label="Закрыть">✕</button>
+        <h3 id="santaTitle">Письмо Санта-Клаусу</h3>
+        <label for="santaWish">Напиши Санта-Клаусу своё пожелание на Новый год. Что бы ты хотел получить на сервере?</label>
+        <textarea id="santaWish" rows="4" maxlength="500" placeholder="Дорогой Санта-Клаус…"></textarea>
+        <small>Одно письмо в течение недели подарков. Его увидит организатор вместе с твоим игровым ником.</small>
+        <div id="santaError" role="alert"></div>
+        <button type="button" id="santaSend" disabled>Отправить письмо</button>
+      </dialog>
       <button type="button" class="breeding-hud" id="breedinghud" aria-label="Событие селекции" hidden>
         <b id="breedingtime"></b><span id="breedingprogress"></span>
       </button>
@@ -5977,7 +6005,58 @@
   }
   function sackName(g) { return g.harvest ? "Мешок урожая" : "Мешок селекционера"; }
   var sackShown = "";
+  var santaSent = "", santaKey = "", santaBusy = false;
+  function renderLetter(s, now) {
+    var g = s.sack, key = g && s.pub + ":" + g.started;
+    $("santaBtn").hidden = !g || now < g.started || now >= g.until || g.letterSent !== false || santaSent === key;
+    if ($("santaDialog").open && !santaBusy && ($("santaBtn").hidden || santaKey !== key)) {
+      $("santaDialog").close();
+      if (g && now >= g.until) toast("Неделя подарков закончилась");
+    }
+  }
+  $("santaBtn").onclick = function () {
+    var s = F.state;
+    renderLetter(s, farmNow());
+    if ($("santaBtn").hidden || santaBusy) return;
+    var key = s.pub + ":" + s.sack.started;
+    if (santaKey !== key) $("santaWish").value = "";
+    santaKey = key;
+    $("santaError").textContent = "";
+    $("santaWish").oninput();
+    $("santaDialog").showModal();
+  };
+  $("santaWish").oninput = function () { $("santaSend").disabled = santaBusy || !this.value.trim(); };
+  $("santaClose").onclick = function () { if (!santaBusy) $("santaDialog").close(); };
+  $("santaDialog").oncancel = function (e) { if (santaBusy) e.preventDefault(); };
+  $("santaSend").onclick = async function () {
+    var field = $("santaWish"), wish = field.value.trim(), s = F.state;
+    if (santaBusy || !wish) return;
+    renderLetter(s, farmNow());
+    if (!$("santaDialog").open) return;
+    santaBusy = field.disabled = this.disabled = $("santaClose").disabled = true;
+    this.textContent = "Отправляю…";
+    $("santaError").textContent = "";
+    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); }, 15000);
+    try {
+      var reply = await call("/api/farm/santa-letter", {wish:wish}, false, controller.signal);
+      if (!reply.sent) throw new Error(reply.error);
+      santaSent = santaKey;
+      field.value = "";
+      $("santaDialog").close();
+      $("santaBtn").hidden = true;
+      toast(reply.already ? "Письмо уже отправлено Санта-Клаусу" : "Письмо отправлено Санта-Клаусу!");
+    } catch (e) {
+      $("santaError").textContent = e.name === "AbortError" ? "Нет ответа. Попробуй отправить ещё раз." : e.message || "Попробуй ещё раз.";
+    } finally {
+      clearTimeout(timer);
+      santaBusy = field.disabled = $("santaClose").disabled = false;
+      this.textContent = "Отправить письмо";
+      field.oninput();
+      if (F.state) renderLetter(F.state, farmNow());
+    }
+  };
   function renderSack(s, now) {
+    renderLetter(s, now);
     var g = s.sack, bar = $("sackbar"), art = $("sackart");
     bar.hidden = !g;
     art.hidden = !g || g.waiting || now >= g.until;
@@ -9814,6 +9893,7 @@
     b.onclick = function () { var to = b.dataset.go; if (to === "home") home(); else if (to === "farm") openFarm(); else if (to === "farm-neighbors") openNeighbors(); };
   });
   function back() {
+    if ($("santaDialog").open) { $("santaClose").click(); return; }
     if ($("sackdialog")) { $("sackdialog").lastChild.click(); return; }
     var dw = document.querySelector(".dgwrap"); if (dw && dw._close) { dw._close(); return; }   // открыто подземелье — «Назад» закрывает его
     var cur = document.body.dataset.screen, ws = document.querySelectorAll(".sheet-wrap");
