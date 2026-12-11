@@ -2989,25 +2989,8 @@ export async function forgetFarm(uid: number) {
 // ---------- Лунный странник (его идея 2026-11-16) ----------
 // В полнолуние у калитки стоит странник и продаёт лунные самоцветы. Самоцвет мелют на мельнице в самоцветную пыль;
 // щепотка пыли на растущую грядку — растение сразу созревает. Купить можно не больше GEM_MAX за одно полнолуние.
-// Лесенки нет (его решение 2026-11-16, после пробы 60 / 100 / 150): камень всегда стоит ✦60, травяной (семена втрое — самый выгодный) — ✦100.
-// Цена одна для всех (его правка: «должна быть одинаковая у всех»). Поднимается для всех сразу, когда игроки в целом начинают
-// зарабатывать больше — иначе самоцвет станет почти бесплатным: берём лучший сорт (пыль за урожай) у каждого игрока, смотрим третий
-// по величине (один везунчик цену не поднимет) и делим на 90 (кометный хрусталь станции); меньше 1 не бывает.
-// Множитель считается один раз на полнолуние и запоминается — в течение суток цена не прыгает.
-export const GEM_PRICES = [60, 100], GEM_MAX = 3, GEM_REF = 90;          // [обычный камень, травяной]
-async function gemPrices(t: number) {
-  const key = "gemx:" + dayStart(t);
-  let [row] = await q("SELECT at FROM f_evlog WHERE user = 0 AND kind = ?", [key]);
-  if (!row) {
-    const top = await q(`SELECT MAX(json_extract(s.genes, '$.dust')) d FROM f_inv i JOIN f_strains s ON s.id = i.strain
-                         WHERE i.count > 0 AND json_extract(s.genes, '$.myth') IS NULL GROUP BY i.user ORDER BY d DESC LIMIT 3`);
-    const x = Math.max(1, (top.length >= 3 ? Number(top[2][0]) || 0 : 0) / GEM_REF);
-    await q("INSERT INTO f_evlog (user, kind, at) SELECT 0, ?, ? WHERE NOT EXISTS (SELECT 1 FROM f_evlog WHERE user = 0 AND kind = ?)", [key, Math.round(x * 100), key]);
-    [row] = await q("SELECT at FROM f_evlog WHERE user = 0 AND kind = ?", [key]);
-  }
-  const x = Math.max(1, Number(row[0]) / 100);
-  return GEM_PRICES.map((p) => Math.round(p * x / 5) * 5);
-}
+// С 2026-12-12 цены фиксированы для всех игроков: обычный самоцвет — 60, травяной — 100.
+export const GEM_PRICES = [60, 100], GEM_MAX = 3;
 // Пять самоцветов (его решения 2026-11-16): в меню странника выбираешь, какой купить; цена у всех одна,
 // кроме травяного (семена втрое — самый выгодный): он дороже.
 //   moon  — сиреневый: растение созревает сразу          crop  — бирюзовый: урожай с грядки ×2 (складывается с другими множителями)
@@ -3034,9 +3017,9 @@ async function gemsBought(uid: number, t: number) {            // какие к�
 }
 export async function wandererView(uid: number) {
   const t = now(); if (weatherOn(t) !== "fullmoon") return null;
-  const got = await gemsBought(uid, t), stock = gemStock(t), left = stock.filter((k) => !got.includes(k)).length, prices = await gemPrices(t);
+  const got = await gemsBought(uid, t), stock = gemStock(t), left = stock.filter((k) => !got.includes(k)).length;
   return { left, max: GEM_MAX, had: got.length, until: dayStart(t) + DAY,
-           goods: stock.map((kind) => ({ kind, item: GEM_KINDS[kind].gem, step: GEM_KINDS[kind].step, price: prices[GEM_KINDS[kind].step], sold: got.includes(kind) })) };
+           goods: stock.map((kind) => ({ kind, item: GEM_KINDS[kind].gem, step: GEM_KINDS[kind].step, price: GEM_PRICES[GEM_KINDS[kind].step], sold: got.includes(kind) })) };
 }
 export async function buyGem(u: any, kind: string) {
   await ensureFarm(u);
@@ -3047,7 +3030,7 @@ export async function buyGem(u: any, kind: string) {
   const got = await gemsBought(u.id, t);
   if (got.includes(kind)) return { error: "Этот самоцвет ты уже купил" };
   if (got.length >= GEM_MAX) return { error: "Больше самоцветов странник сегодня не продаст" };
-  const price = (await gemPrices(t))[g.step];
+  const price = GEM_PRICES[g.step];
   if (!(await q("UPDATE f_farms SET dust_context = ?, dust = dust - ? WHERE user = ? AND dust >= ? RETURNING 1", [dustContext("buy_gem", { kind }), price, u.id, price])).length) return { error: "Не хватает звёздной пыли" };
   // камень достаётся одному запросу: двойное нажатие не купит его дважды
   if (!(await q("INSERT INTO f_evlog (user, kind, at) SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM f_evlog WHERE user = ? AND kind = ? AND at >= ?) RETURNING 1", [u.id, "gem:" + kind, t, u.id, "gem:" + kind, dayStart(t)])).length) {
