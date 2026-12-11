@@ -173,18 +173,19 @@ for (const green of [false,true]) test("Один финальный приз и 
   const { db, q, advance } = makeFarm(t);
   launch(db);
   if (green) db.exec("UPDATE f_sacks SET harvest=1");
+  const medal = green ? "winter_sack_green" : "winter_sack";
   advance(7*DAY-1);
-  assert.equal((await farm.achievementsOf(player.id)).some(m=>m.id==="winter_sack"),false);
+  assert.equal((await farm.achievementsOf(player.id)).some(m=>m.id===medal),false);
   assert.ok((await farm.claimSack(player)).error);
   advance(1);
-  assert.equal((await farm.achievementsOf(player.id)).some(m=>m.id==="winter_sack"),true);
-  assert.equal((await farm.achievementsOf(player.id)).find(m=>m.id==="winter_sack").event_at, START+7*DAY);
+  assert.equal((await farm.achievementsOf(player.id)).some(m=>m.id===medal),true);
+  assert.equal((await farm.achievementsOf(player.id)).find(m=>m.id===medal).event_at, START+7*DAY);
   const replies = await Promise.all([farm.claimSack(player),farm.claimSack(player)]);
   assert.equal(replies.filter(r=>r.error).length,1);
   assert.equal(replies.find(r=>r.farm).farm.sack,null);
   assert.deepEqual(await q("SELECT dust FROM f_farms"),[[green ? 10 : 120010]]);
   assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[50]]);
-  assert.equal((await farm.achievementsOf(player.id)).filter(m=>m.id==="winter_sack").length,1);
+  assert.equal((await farm.achievementsOf(player.id)).filter(m=>m.id===medal).length,1);
 });
 
 test("Центр занят до подтверждённого сбора, бонус действует только после него", async t => {
@@ -239,4 +240,19 @@ test("Пак отклоняет дубли, сохраняет новую пос
   assert.equal(r.loot[1].crop,1);
   assert.equal(r.farm.plots[0].crop,"event-berry");
   assert.equal(r.farm.plots[1].crop,null);
+});
+
+test("Гость видит только приземлившийся мешок хозяина в течение события", async t => {
+  const {db,advance} = makeFarm(t);
+  const guest = {id:102};
+  await farm.plant(player,4,"event-berry");
+  launch(db);
+  assert.equal((await farm.visit(guest,"farm")).sack,undefined);
+  db.exec("UPDATE f_plots SET grown=1200");
+  await farm.harvest(player,4);
+  assert.equal((await farm.visit(guest,"farm")).sack.harvest,false);
+  db.exec("UPDATE f_sacks SET harvest=1");
+  assert.equal((await farm.visit(guest,"farm")).sack.harvest,true);
+  advance(7*DAY);
+  assert.equal((await farm.visit(guest,"farm")).sack,undefined);
 });

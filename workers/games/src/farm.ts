@@ -917,14 +917,14 @@ async function teaPrank(uid: number) {
 }
 
 const SLIME_EVENT_AT = Date.UTC(2026, 10, 20, 17, 1, 59) / 1000;
-const MEDAL_EVENTS = ["winter_sack", "solstice", "constellation", "moss", "fire", "comet"];
+const MEDAL_EVENTS = ["winter_sack", "winter_sack_green", "solstice", "constellation", "moss", "fire", "comet"];
 
 export async function achievementsOf(uid: number) {
   const [tea, events, farms] = await Promise.all([
     Number(uid) === TEA_PRANK_PLAYER ? teaPrank(uid) : null,
     q(`SELECT kind, started FROM f_mono WHERE user = ?1 AND started <= ?2
       UNION ALL
-      SELECT 'winter_sack', started + ${SACK_TIME} FROM f_sacks WHERE user = ?1 AND started + ${SACK_TIME} <= ?2
+      SELECT CASE WHEN harvest=1 THEN 'winter_sack_green' ELSE 'winter_sack' END, started + ${SACK_TIME} FROM f_sacks WHERE user = ?1 AND started + ${SACK_TIME} <= ?2
       UNION ALL
       SELECT 'breeding', started FROM f_breeding_player WHERE user = ?1 AND started <= ?2 AND hybrids >= goal
       ORDER BY started DESC, kind`, [uid, now()]),
@@ -2457,7 +2457,9 @@ export async function setRoof(u: any, color: string) {
 }
 
 export async function visit(u: any, pub: string) {
-  const [f] = await q(`SELECT f.user, f.unlocked, p.name, p.title FROM f_farms f LEFT JOIN g_profiles p ON p.user = f.user WHERE f.pub = ?`, [pub]);
+  const [f] = await q(`SELECT f.user, f.unlocked, p.name, p.title, s.started, s.harvest
+    FROM f_farms f LEFT JOIN g_profiles p ON p.user = f.user
+    LEFT JOIN f_sacks s ON s.user = f.user AND s.claimed IS NULL WHERE f.pub = ?`, [pub]);
   if (!f || Number(f[0]) === u.id) return { error: "Участок не найден" };
   const plots = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ?`, [f[0]]);
   const by = new Map(plots.map((p) => [Number(p[0]), p]));
@@ -2475,6 +2477,10 @@ export async function visit(u: any, pub: string) {
              const ss = { ...ii.strains, ...(await strains([...plots.map((p) => p[1]), ...shop.map((x) => x[0])])) };
              return { strains: ss, shop: shop.map(([strain, n]) => ({ strain, count: Number(n), price: ss[strain] ? sellerPrice(ss[strain].price!, own["s:" + strain]) : 0 })) };
            })()), bonuses: BONUSES };
+  const center = res.plots[4];
+  if (f[4] != null && Number(f[4]) <= res.now && res.now < Number(f[4]) + SACK_TIME &&
+      !by.has(4) && !center.crater && !center.coal && !center.burning)
+    res.sack = { harvest: !!Number(f[5]), until: Number(f[4]) + SACK_TIME };
   // Только ферма хозяина канала (g_meta «owner»): его первое странное растение гости видят ростком, пока он его не соберёт
   // (его решение 2026-11-19: «не хочу, чтобы заранее видели, во что оно вырастает; только на этот первый раз; остальных не касается»).
   // После первого сбора (f_evlog «odd:reaped») — как есть.
