@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612111228";
+    var BUILD = "202612111234";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -502,6 +502,8 @@
   .loot-preview { display:flex; justify-content:center; gap:5px; margin:18px 0 6px; }
   .loot-preview canvas { width:14%; max-width:44px; height:44px; object-fit:contain; }
   .loot-nav { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .loot-face .links .btn { margin:0; padding:6px; font-size:14px; min-height:40px; }
+  .loot-face .links .btn:only-child { grid-column:1/-1; }
   .loot-nav .btn { width:25%; margin:0; }
   #sackbar { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; padding:10px 12px;
     background:#572336; color:#fff3cf; border:2px solid #dfac62; font:bold 14px/1.25 system-ui; }
@@ -4530,15 +4532,11 @@
       storageOpening.open = open;
       return storageOpening.promise;
     }
-    var controller = new AbortController(), status = el("div", "toast", "Загружаю содержимое…");
-    status.setAttribute("role", "status");
-    status.style.pointerEvents = "none";
-    document.body.appendChild(status);
+    var controller = new AbortController();
     var ticket = { parts: parts, open: open }, timer, stop;
     var stopped = new Promise(function (_, reject) { stop = reject; });
     function clear() {
       clearTimeout(timer);
-      status.remove();
       if (storageOpening === ticket) storageOpening = null;
     }
     ticket.cancel = function () {
@@ -6840,7 +6838,11 @@
           loadReleases().then(function () {
             if (!cv.isConnected) return;
             var track=F.trackById[v.id];
-            if (track) { title.textContent=track.title; drawVinyl(cv,track,64,v.tier,v.finish); }
+            if (track) {
+              title.textContent=track.title;
+              drawVinyl(cv,track,64,v.tier,v.finish);
+              face.appendChild(vinylLinks(track, F.albumById[track.release] || {}));
+            }
             else title.textContent="Пластинка № "+v.id;
           });
         } else if (c) {
@@ -9311,6 +9313,14 @@
     TIERS.forEach(function (t) { var d = el("i"); if (have[t]) d.style.background = TIER[t][1]; p.appendChild(d); });
     return p;
   }
+  function vinylLinks(t, rel) {
+    var ls = el("div", "links");
+    if (t.url) ls.appendChild(btn("Слушать трек", "", function () { if (tg && tg.openLink) tg.openLink(t.url); else open(t.url, "_blank"); }));
+    (rel.links || []).filter(function (l) { return !/Apple/.test(l.name) || !t.url; }).forEach(function (l) {
+      ls.appendChild(btn(l.name, "ghost", function () { if (tg && tg.openLink) tg.openLink(l.url); else open(l.url, "_blank"); }));
+    });
+    return ls;
+  }
   function showVinyl(id, found, variants) {
     loadReleases().then(function () {
       var t = F.trackById[id]; if (!t) return;
@@ -9331,12 +9341,7 @@
           vl.appendChild(row);
         });
         sh.appendChild(vl);
-        var ls = el("div", "links");
-        if (t.url) ls.appendChild(btn("Слушать трек", "", function () { if (tg && tg.openLink) tg.openLink(t.url); else open(t.url, "_blank"); }));
-        (rel.links || []).filter(function (l) { return !/Apple/.test(l.name) || !t.url; }).forEach(function (l) {
-          ls.appendChild(btn(l.name, "ghost", function () { if (tg && tg.openLink) tg.openLink(l.url); else open(l.url, "_blank"); }));
-        });
-        sh.appendChild(ls);
+        sh.appendChild(vinylLinks(t, rel));
       });
     });
   }
