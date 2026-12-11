@@ -44,7 +44,7 @@ function makeFarm(t) {
   farm.WTEST.force = "clear";
   db.prepare("INSERT INTO f_farms (user, pub, unlocked, created) VALUES (?, 'farm', 5, ?)").run(player.id, time);
   for (const [id, color] of [["event-berry", "berry"], ["event-comet", "crystal"]]) {
-    const genes = { shape: "wheat", color, minutes: 20, dust: 4, vinyl: 0, thirst: 20, points: 1 };
+    const genes = { shape: "grain", gen: 1, color, minutes: 20, dust: 4, vinyl: 0, thirst: 20, points: 1 };
     db.prepare("INSERT INTO f_strains (id, name, genes, created) VALUES (?, ?, ?, ?)").run(id, id, JSON.stringify(genes), time);
     db.prepare("INSERT INTO f_inv (user, strain, count) VALUES (?, ?, 15)").run(player.id, id);
   }
@@ -103,4 +103,137 @@ test("Просроченная звезда не удваивает урожай
   assert.equal(harvest.star, false);
   assert.equal(harvest.crop, 1);
   assert.deepEqual(await q("SELECT kind FROM f_monomark WHERE user = ?", [player.id]), []);
+});
+
+function launch(db) {
+  db.prepare("INSERT OR IGNORE INTO f_sack_event VALUES (1, ?)").run(START);
+}
+
+test("Тип фиксируется на общем старте, учитывает лавку, сундук и посадки, включая кратеры", async t => {
+  const { db, q } = makeFarm(t);
+  db.exec(`INSERT INTO f_strains VALUES ('gold','gold','{"dust":10000}',1),('low','low','{"dust":9999}',1);
+    INSERT INTO f_farms(user,pub,created) VALUES (102,'a',1),(103,'b',1),(104,'c',1),(105,'d',1);
+    INSERT INTO f_inv VALUES(101,'low',1,0),(101,'gold',0,0),(102,'gold',1,1);
+    INSERT INTO f_chest VALUES(103,'gold',1);
+    INSERT INTO f_plots(user,idx,crop,planted) VALUES(104,4,'gold',1);
+    INSERT INTO f_cratercrop VALUES(105,0,'gold');`);
+  launch(db);
+  db.exec("UPDATE f_inv SET count=1 WHERE user=101; DELETE FROM f_chest");
+  launch(db);
+  db.prepare("INSERT INTO f_farms(user,pub,created) VALUES(106,'e',?),(107,'f',?)").run(START+30, START+7*DAY);
+  assert.deepEqual(await q("SELECT user,harvest FROM f_sacks ORDER BY user"), [[101,0],[102,1],[103,1],[104,1],[105,1],[106,0]]);
+  assert.deepEqual((await farm.farmState(player)).sack, {started:START, until:START+7*DAY, harvest:false, waiting:false});
+});
+
+test("Селекционер скрещивается даже по диагонали, не выдаёт семя мешка и не заменяет посадку", async t => {
+  const { db, q, advance } = makeFarm(t);
+  t.mock.method(Math, "random", () => .3);
+  launch(db);
+  await farm.plant(player, 0, "event-berry");
+  db.exec("UPDATE f_plots SET grown=1200");
+  const result = await farm.harvest(player,0);
+  assert.equal(result.hybrid.parents[1], "Мешок селекционера");
+  assert.equal(result.hybrid.dust, Math.round(5002*.97));
+  assert.equal(result.sackFert,0);
+  assert.deepEqual(await q("SELECT * FROM f_inv WHERE strain='winter-sack'"),[]);
+  assert.ok((await farm.plant(player,4,"event-berry")).error);
+  db.exec("UPDATE f_plots SET grown=1200");
+  assert.ok((await farm.dig(player,4)).error);
+  advance(7*DAY);
+  await farm.plant(player,0,"event-berry");
+  db.exec("UPDATE f_plots SET grown=1200");
+  assert.equal((await farm.harvest(player,0)).hybrid,null);
+});
+
+test("Урожай даёт одну или две пачки только за успешный сбор, поддерживает короткий ответ", async t => {
+  const { db, q, advance } = makeFarm(t);
+  let roll = .249;
+  t.mock.method(Math, "random", () => roll);
+  db.exec("INSERT INTO f_strains VALUES ('high','high','{\"dust\":10001}',1); INSERT INTO f_inv VALUES(101,'high',1,0)");
+  launch(db);
+  for (const [chance, bonus, total] of [[.249,2,2],[.25,1,3],[.99,1,4]]) {
+    roll = chance;
+    await farm.plant(player,0,"event-berry");
+    assert.ok((await farm.harvest(player,0)).error);
+    db.exec("UPDATE f_plots SET grown=1200");
+    const r = await farm.harvest(player,0,Date.now(),true);
+    assert.equal(r.sackFert,bonus);
+    assert.equal(r.farm_patch.sack_fert_count,total);
+    assert.equal(r.farm_patch.sack_fert_product.name,"Удобрение");
+    assert.ok((await farm.harvest(player,0)).error);
+  }
+  advance(7*DAY);
+  await farm.plant(player,0,"event-berry");
+  db.exec("UPDATE f_plots SET grown=1200");
+  assert.equal((await farm.harvest(player,0)).sackFert,0);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[4]]);
+});
+
+for (const green of [false,true]) test("Один финальный приз и медаль, мешок " + (green ? "урожая" : "селекционера"), async t => {
+  const { db, q, advance } = makeFarm(t);
+  launch(db);
+  if (green) db.exec("UPDATE f_sacks SET harvest=1");
+  advance(7*DAY-1);
+  assert.ok((await farm.claimSack(player)).error);
+  advance(1);
+  const replies = await Promise.all([farm.claimSack(player),farm.claimSack(player)]);
+  assert.equal(replies.filter(r=>r.error).length,1);
+  assert.equal(replies.find(r=>r.farm).farm.sack,null);
+  assert.deepEqual(await q("SELECT dust FROM f_farms"),[[green ? 10 : 120010]]);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE strain='p:fert'"),[[50]]);
+  assert.equal((await farm.achievementsOf(player.id)).filter(m=>m.id==="winter_sack").length,1);
+});
+
+test("Центр занят до подтверждённого сбора, бонус действует только после него", async t => {
+  const { db, advance } = makeFarm(t);
+  t.mock.method(Math,"random",()=>.3);
+  await farm.plant(player,4,"event-berry");
+  launch(db);
+  assert.equal((await farm.farmState(player)).sack.waiting,true);
+  assert.ok((await farm.harvest(player,4)).error);
+  await farm.plant(player,0,"event-berry");
+  db.exec("UPDATE f_plots SET grown=1200");
+  assert.equal((await farm.harvest(player,0)).hybrid,null);
+  const center = await farm.harvest(player,4);
+  assert.equal(center.crop,1);
+  assert.equal(center.farm.sack.waiting,false);
+  assert.ok((await farm.plant(player,4,"event-berry")).error);
+  advance(7*DAY);
+  assert.equal((await farm.plant(player,4,"event-berry")).error,undefined);
+});
+
+test("Пак из девяти грядок идёт по порядку, повтор не даёт второй награды", async t => {
+  const { db, q } = makeFarm(t);
+  t.mock.method(Math,"random",()=>.99);
+  db.exec("UPDATE f_farms SET unlocked=9");
+  const picks = [];
+  for (let idx=8;idx>=0;idx--) {
+    await farm.plant(player,idx,"event-berry");
+    picks.push({idx,planted:START,crop:"event-berry"});
+  }
+  db.exec("UPDATE f_plots SET grown=1200");
+  const pack = await farm.harvestPack(player,picks);
+  assert.deepEqual(pack.loot.map(r=>r.idx),picks.map(p=>p.idx));
+  assert.equal(pack.farm_patch.patches.length,9);
+  assert.equal(pack.farm_patch.patches.at(-1).dust,46);
+  assert.equal(pack.farm_patch.patches.at(-1).seeds[0].count,24);
+  const replay = await farm.harvestPack(player,picks);
+  assert.ok(replay.loot.every(r=>r.error));
+  assert.equal(replay.farm.dust,46);
+  assert.deepEqual(await q("SELECT count(*) FROM f_plots"),[[0]]);
+});
+
+test("Пак отклоняет дубли, сохраняет новую посадку и выдаёт остальной урожай", async t => {
+  const { db } = makeFarm(t);
+  t.mock.method(Math,"random",()=>.99);
+  for (const i of [0,1]) await farm.plant(player,i,"event-berry");
+  db.exec("UPDATE f_plots SET grown=1200");
+  const pick = {idx:0,planted:START,crop:"event-berry"};
+  for (const bad of [[],[pick,pick],[{...pick,idx:9}],[{...pick,planted:null}],Array(10).fill(pick)])
+    assert.ok((await farm.harvestPack(player,bad)).error);
+  const r = await farm.harvestPack(player,[{...pick,planted:START-1},{...pick,idx:1}]);
+  assert.ok(r.loot[0].error);
+  assert.equal(r.loot[1].crop,1);
+  assert.equal(r.farm.plots[0].crop,"event-berry");
+  assert.equal(r.farm.plots[1].crop,null);
 });

@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612041143";
+    var BUILD = "202612111215";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -494,6 +494,28 @@
   .scene { margin: calc(-18px - var(--top)) -16px 0; padding-top: calc(var(--top) + 46px + var(--breeding-inset, 0px)); background: #241a52; }
   .scene .farm-top { position: absolute; left: 16px; right: 16px; top: calc(var(--top) + 10px); z-index: 2; }
   .scene .farm-top .mono { color: rgba(255, 255, 255, .85); }
+  .harvest-pack .loot-face { margin:12px 4px; padding:14px; text-align:center; background:#402411; border:2px solid #d59c58;
+    box-shadow:0 4px #29180d, 0 7px #966536; max-height:45vh; min-height:150px; overflow:auto; touch-action:pan-y; }
+  .harvest-pack.multiple .loot-face { height:min(326px,45vh); min-height:0; }
+  .loot-face > b { color:#ffda84; }
+  .loot-face > canvas { display:block; width:90px; height:90px; object-fit:contain; margin:12px auto; }
+  .loot-preview { display:flex; justify-content:center; gap:5px; margin:18px 0 6px; }
+  .loot-preview canvas { width:14%; max-width:44px; height:44px; object-fit:contain; }
+  .loot-nav { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .loot-nav .btn { width:25%; margin:0; }
+  #sackbar { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; padding:10px 12px;
+    background:#572336; color:#fff3cf; border:2px solid #dfac62; font:bold 14px/1.25 system-ui; }
+  #sackbar.green { background:#174938; }
+  #sackbar b { color:#ffda84; font-variant-numeric:tabular-nums; }
+  #sackart { position:absolute; inset:0; z-index:2; pointer-events:none; }
+  body[data-screen="farm"] .scene #sackfx { border:0; }
+  #sackdialog { position:fixed; inset:0; margin:auto; width:100%; height:100%; max-width:none; max-height:none; box-sizing:border-box;
+    background:#1f1324ee; border:0; color:#fff2cd; text-align:center; padding:12px; overscroll-behavior:contain; }
+  #sackdialog[open] { display:flex; align-items:center; justify-content:safe center; flex-direction:column; gap:10px; }
+  #sackdialog::backdrop { background:#161022; }
+  #sackdialog canvas { width:min(100%, 58vh, 520px); height:auto; flex:none; touch-action:manipulation; }
+  #sackdialog button { width:min(100%, 520px); flex:none; }
+  #sackdialog b { font-size:20px; }
   .scene.breeding-active { --breeding-inset: 54px; }
   .breeding-hud { position: absolute; z-index: 2; left: 16px; top: calc(var(--top) + 49px);
     display: grid; gap: 2px; min-width: 92px; padding: 6px 9px; text-align: left;
@@ -1320,7 +1342,9 @@
         <b id="breedingtime"></b><span id="breedingprogress"></span>
       </button>
       <canvas class="pix" id="scenecv" width="184" height="190"></canvas><div class="plots" id="plots"></div><div class="toolbox" id="toolbox"></div>
+      <div class="plots" style="pointer-events:none"><div id="sackart" hidden><canvas class="pix" id="sackfx" width="184" height="190"></canvas></div></div>
     </div>
+    <button type="button" id="sackbar" hidden><span></span><b></b></button>
     <div id="farmbanners"></div>
     <div class="hotbar" id="hotbar"></div>
     <div class="selnote" id="selnote"></div>
@@ -4458,7 +4482,7 @@
       for (var i = 0; i < farmReplies.length; i++) {
         var result = farmReplies[i];
         if (result.farm) { state = result.farm; full = true; }
-        else if (!applyFarmPatch(state, result.farm_patch, result.hybrid)) { farmNeedsReload = true; break; }
+        else if (!applyFarmPatch(state, result.farm_patch, result.hybrid, result.loot)) { farmNeedsReload = true; break; }
       }
     }
     var reload = farmNeedsReload, changed = farmReplies.length > 0;
@@ -4557,7 +4581,8 @@
   var farmSession = null, farmOpening = null;
   function leaveFarm() { cancelFarmStorage(); farmSession = null; }
   window.addEventListener("pagehide", leaveFarm);
-  function farmCall(path, body) {
+  function farmCall(path, body, gate) {
+    if (!gate) flushHarvest();
     // Короткие ответы применяем по порядку после очереди, сохраняя мгновенный отклик на нажатия.
     if (F.state && (path === "/api/farm/sell" || path === "/api/farm/fill" || path === "/api/farm/seeds" ||
         (!F.state.mono && (path === "/api/farm/plant" || path === "/api/farm/water" || path === "/api/farm/harvest")))) {
@@ -4566,7 +4591,7 @@
     F.pending++;
     farmRevision++;
     var eggCollection = F.eggCollection;
-    var send = function () { return call(path, body); };
+    var send = function () { return gate ? gate.then(function () { return call(path, body, true); }) : call(path, body); };
     var request = farmWrites.then(function () { return eggCollection ? eggCollection.then(send, send) : send(); });
     farmWrites = request.then(function () {}, function () {});
     return request.then(function (r) {
@@ -5587,6 +5612,7 @@
       else if (inf.ripe) { lbl.textContent = pl.comet ? "комета!" : own ? "собрать!" : "созрело"; lbl.classList.add("ready"); }
       else if (!inf.wet) { lbl.textContent = own ? (inf.dryFor > dryLim / 2 ? "сохнет!" : "полить!") : "сухо"; lbl.classList.add("water"); }
       else lbl.textContent = fmtShort(inf.left);
+      if (own && i === 4 && F.state.sack && now < F.state.sack.until && !pl.crop && !pl.crater && !pl.coal) lbl.textContent = "";
       b.appendChild(lbl);
       if (own) b.onclick = function () { plotTap(pl); };
       box.appendChild(b);
@@ -5805,10 +5831,250 @@
     openBreedingSheet(s.breeding);
   };
 
+  function sackSprites(c, green) {
+    function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h);}
+    function glow(x,y,r,color){
+      const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'transparent');
+      c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
+    }
+    function spark(x,y,sz=2){
+      rect(x,y-sz,1,sz*2+1,'#ffe09a');rect(x-sz+1,y,sz*2-1,1,'#ffdf65');rect(x,y,1,1,'#ffffea');
+    }
+    function stamp(rows,pal,x,y){
+      rows.forEach((row,j)=>[...row].forEach((key,i)=>{if(pal[key])rect(x+i,y+j,1,1,pal[key]);}));
+    }
+    function sack(x,y){
+      glow(x,y-11,25,green?'#88ffd5bb':'#ffba49db');
+      rect(x-10,y-1,21,3,'#48201abc');rect(x-8,y+2,17,1,'#4a201aae');
+      const pal={o:'#461726',d:'#841431',m:'#b71934',r:'#e33140',h:'#ff5a50',p:'#ff9483',a:'#be6422',g:'#ffb531',l:'#fff088',w:'#fffada',b:'#733922'};
+      if(green)Object.assign(pal,{o:'#112d31',d:'#0e4544',m:'#09664f',r:'#0d9162',h:'#43c480',p:'#98ed9d'});
+      stamp([
+      '....ooo...oo...ooo.....',
+      '...ohhhoorhhoorrrmo....',
+      '...ohprrrhrrrmmrdmo....',
+      '....ohrmrrrmrrmdmo.....',
+      '.....odrrmmrdmmdo......',
+      '......obgglllgao.......',
+      '.....oagllggggaoo......',
+      '....oorhrmrrrmmdmo.....',
+      '...ohphrrrhrrrmmdmo....',
+      '..ohphrrhrrrmrrmmdmo...',
+      '..ohhrrhrrrrrmrrmddo...',
+      '.ohphrrrrrrrrrrrmmddo..',
+      '.ohhrrrrrrrrrrrmmmddo..',
+      '.ohhrrrrrrrrrrrmmmddo..',
+      'ohphrrhrrrrrrrmmrmdddo.',
+      'ohhrrrhrrrrrrmmmrmdddo.',
+      'ohhrrhrrrrrrmmmmrmdddo.',
+      'ohrmrrrmmmmmmmmmrmmddo.',
+      '.omrrrrrmmmmmmrrmmddo..',
+      '.odmmrrrmmmdmmmmdddoo..',
+      '..oodmmmmddddddddoo....',
+      '....ooooooooooooo......'
+      ],pal,x-11,y-21);
+      stamp(['.bb...bb.','bllb.bglb','blgglgagb','.baagbbb.','..gl.gl..','..ga..ag.','.ag...ag.'],pal,x+2,y-18);
+      if(green)stamp(['wllwllw','aggggga','lwwwwwl','lwhwwhl','lwhrhh l'.replace(' ',''),'lwwrwwl','aggggga','bgggggb'],pal,x-4,y-12);
+      else stamp(['....w....','...wlw...','...wlg...','wwwllgggg','.wllglga.','..lggga..','..glaga..','.lg...ag.'],pal,x-5,y-12);
+      spark(x-14,y-13);spark(x+15,y-6,3);spark(x+10,y-21);spark(x-9,y-22);
+    }
+    function shard(x,y){
+      glow(x,y,10,'#ffcc2bdb');
+      stamp(['...b...','..bwb..','.bwlgb.','bwllggb','blggagb','.bgab. '.replace('b. ','ab.'),'..bab..','...b...'],{b:'#8b4d23',w:'#ffffff',l:'#fffaa2',g:'#ffcd39',a:'#f79019'},x-3,y-4);
+      spark(x+3,y-4,1);
+    }
+    function leafShard(x,y){
+      glow(x,y,7,'#91fff5f0');
+      stamp(['...o...','..owo..','.owllo.','owlgggo','olgggdo','.ogddo.','..odo..','...o...'],{o:'#134531',w:'#fffdea',l:'#bbff9a',g:'#30ef8b',d:'#07966e'},x-3,y-4);
+    }
+    function packet(x,y){
+      glow(x,y,7,'#baff86d0');
+      stamp(['bbbbbbb','bllglgb','bgggggb','bgwwwgb','bgwhwgb','bgggggb','blllllb','bbbbbbb'],{b:'#473220',l:'#ffe197',g:'#349364',w:'#ddffc8',h:'#437457'},x-3,y-4);
+    }
+    return { sack, shard, leafShard, packet };
+  }
+  // Coordinates are in the original 184 × 190 farm grid. The same frame is used in the preview.
+  function drawSackDrop(c, green, ms) {
+    c.clearRect(0,0,FW,FH);
+    var t = Math.max(0, ms / 1000), hit = 1.16, d = t-hit, x = 92, y = 121;
+    var gold = green ? "#9affbb" : "#ffda6b", light = green ? "#59ffcc" : "#ffbd39";
+    function glow(x,y,r,alpha) {
+      if (alpha<=0) return;
+      var g = c.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,light); g.addColorStop(1,"transparent");
+      c.save(); c.globalAlpha=alpha; c.fillStyle=g; c.fillRect(x-r,y-r,r*2,r*2); c.restore();
+    }
+    function glint(x,y,r,a) {
+      if (a<=0) return;
+      x=Math.round(x); y=Math.round(y); r=Math.round(r);
+      c.save(); c.globalAlpha=a; c.fillStyle=gold; c.fillRect(x-r,y,2*r+1,1);
+      c.fillRect(x,y-r-1,1,2*r+3); c.fillStyle="#fff"; c.fillRect(x,y,1,1); c.restore();
+    }
+    var fall = Math.max(0,Math.min(1,(t-.22)/.94));
+    var py = d<0 ? 22+99*fall*fall : y-13*Math.abs(Math.sin(d*10))*Math.exp(-5*d);
+    var px = x+Math.sin(fall*Math.PI*2)*7*(1-fall);
+    var scale = Math.min(1,t*3)*(.55+.45*fall);
+    if (t < 1.8) {
+      glow(92,17,27,Math.max(0,1-t));
+      glint(92,17,6*(1-fall),Math.max(0,1-fall*2));
+      for (var i=0;i<26;i++) {
+        var age=(i*.137+t*1.8)%1, drift=Math.sin(i*9.1)*age*17;
+        glint(px+drift,py-10-age*42,i%3===0?1:0,(1-age)*Math.min(1,t*4)*Math.max(0,1-Math.max(0,d)*3));
+      }
+    }
+    if (d>=0 && d<1.05) {
+      var u=d/1.05;
+      glow(x,y-6,39,.9*(1-u));
+      for (var j=0;j<34;j++) {
+        var a=j*2.4, r=(19+j%7*4)*(1-Math.pow(1-u,3));
+        var sx=x+Math.cos(a)*r, sy=y+Math.sin(a)*r*.44-(12+j%4*5)*4*u*(1-u);
+        if(j%3===0) glint(sx,sy,2*(1-u),1-u);
+        else { c.fillStyle=j%2?"#ffefad":"#f6ffff"; c.globalAlpha=1-u*u;
+          c.fillRect(Math.round(sx),Math.round(sy),2,2); c.globalAlpha=1; }
+      }
+    }
+    c.save(); c.translate(Math.round(px),Math.round(py));
+    var squash = d<0 ? 0 : .29*Math.exp(-9*d)*Math.cos(18*d);
+    c.rotate(d<0 ? -.19*Math.sin(2*Math.PI*fall) : .11*Math.sin(d*18)*Math.exp(-6*d));
+    c.scale(scale*(1+squash),scale*(1-squash));
+    if (scale>0) sackSprites(c,green).sack(0,0);
+    c.restore();
+  }
+  function landSack(g, pub) {
+    var canvas=$("sackfx"), art=$("sackart"), key="sack-land:"+pub+":"+g.started;
+    if (canvas._key === key) return;
+    canvas._key=key;
+    var seen=false;
+    try { seen=localStorage.getItem(key)==="1"; } catch (_) {}
+    var start=performance.now(), ctx=canvas.getContext("2d");
+    function frame(ts) {
+      if (canvas._key!==key || art.hidden) return;
+      var elapsed=Math.max(0,ts-start);
+      drawSackDrop(ctx,g.harvest,elapsed);
+      if (elapsed<2250) requestAnimationFrame(frame);
+      else {
+        try { localStorage.setItem(key,"1"); } catch (_) {}
+      }
+    }
+    if (seen || matchMedia("(prefers-reduced-motion: reduce)").matches) drawSackDrop(ctx,g.harvest,2300);
+    else { landingUntil = performance.now()+2250; requestAnimationFrame(frame); }
+  }
+  function sackPositions(green) {
+    if (!green) return [[22,90],[55,92],[89,75],[130,86],[160,94],[17,118],[165,118],[54,134],[130,136],[36,152],[94,161],[159,170]];
+      const bands=[
+        [75, [18,37,58,75,109,128,147,166]],
+        [88, [10,29,49,68,116,135,155,174]],
+        [102,[19,38,86,98,146,165]],
+        [116,[9,27,59,78,106,125,157,175]],
+        [130,[22,42,90,142,162]],
+        [144,[37,57,77,107,126,144]],
+        [158,[24,47,69,91,113,174]],
+        [175,[54,92,120]]
+      ];
+    var positions = [];
+    for (const [y,xs] of bands) for (const x of xs)
+      positions.push([x, y + Math.round(Math.sin((positions.length + 1) * 2.4) * 3)]);
+    return positions;
+  }
+  function sackName(g) { return g.harvest ? "Мешок урожая" : "Мешок селекционера"; }
+  var sackShown = "";
+  function renderSack(s, now) {
+    var g = s.sack, bar = $("sackbar"), art = $("sackart");
+    bar.hidden = !g;
+    art.hidden = !g || g.waiting || now >= g.until;
+    if (art.hidden) $("sackfx")._key = "";
+    if (!g) return;
+    bar.classList.toggle("green", g.harvest);
+    setText(bar.firstChild, g.waiting && now < g.until ? "Освободи центр для мешка" : sackName(g));
+    setText(bar.lastChild, now < g.until ? countdown(g.until - now) : "Собрать осколки");
+    if (now < g.until) {
+      if (!g.waiting && document.body.dataset.screen === "farm" && $("scenecv").offsetWidth) landSack(g,s.pub);
+    } else if (sackShown !== s.pub + ":" + g.started && document.body.dataset.screen === "farm" &&
+        !F.pending && !document.querySelector(".sheet-wrap,dialog[open]") && $("scenecv").offsetWidth) {
+      openShards(s, g);
+    }
+  }
+  $("sackbar").onclick = function () {
+    var s = F.state, g = s && s.sack;
+    if (!g) return;
+    if (farmNow() >= g.until) return openShards(s, g);
+    sheet(function (sh, close) {
+      sh.appendChild(el("h3", "", sackName(g)));
+      sh.appendChild(el("p", "", g.harvest
+        ? "За каждую грядку со спелым урожаем ты получаешь одну пачку удобрения. С шансом 25% получишь сразу две."
+        : "При сборе с любой из восьми соседних грядок мешок участвует в скрещивании как зрелое растение за 10 000 пыли за плод. Шанс гибрида обычный."));
+      sh.appendChild(el("p", "", "Мешок займёт центральную грядку, как только она освободится. До этого бонус не действует. Выкопать мешок нельзя."));
+      sh.appendChild(el("p", "", g.harvest ? "В конце недели появятся 50 осколков с удобрениями."
+        : "В конце недели ты получишь 12 осколков по 10 000 пыли и 50 пачек удобрений."));
+      sh.appendChild(btn("Понятно", "", close));
+    });
+  };
+  // A modal top layer keeps the entire live map inert, even on a miss or a repeated tap.
+  function openShards(s, g) {
+    if ($("sackdialog")) return;
+    sackShown = s.pub + ":" + g.started;
+    var key = "farm-shards:" + sackShown, points = sackPositions(g.harvest), picked = new Set();
+    try {
+      JSON.parse(localStorage.getItem(key) || "[]").forEach(function (i) {
+        if (Number.isInteger(i) && points[i]) picked.add(i);
+      });
+    } catch (_) {}
+    var dlg = el("dialog"), cv = el("canvas", "pix"), title = el("b", "", "Мешок рассыпался!"), status = el("span");
+    dlg.id = "sackdialog"; dlg.setAttribute("aria-label", "Зимние подарки");
+    cv.width = FW; cv.height = FH;
+    var ctx = cv.getContext("2d"), sprites = sackSprites(ctx, g.harvest), busy = false, done = false;
+    var collect = btn("Собрать всё", "", claim), leave = btn("К ферме", "ghost", function () { if (!busy) dlg.close(); });
+    dlg.append(title, status, cv, collect, leave);
+    document.body.appendChild(dlg);
+    dlg.oncancel = function (e) { e.preventDefault(); };
+    dlg.onclose = function () { dlg.remove(); };
+    dlg.showModal();
+    drawFarm($("scenecv"),47,s.plots,farmNow(),Date.now(),s.rain_until>farmNow(),s.strains,s.dry_limit,true,s);
+    function paint() {
+      ctx.drawImage($("scenecv"),0,0,FW,FH);
+      ctx.fillStyle = "#170c274d"; ctx.fillRect(0,0,FW,FH);
+      points.forEach(function (p,i) { if (!picked.has(i)) (g.harvest ? sprites.leafShard : sprites.shard)(p[0],p[1]); });
+      if (!g.harvest && !done) for (var i=-1;i<=1;i++) sprites.packet(92+i*6,115+Math.abs(i)*2);
+      status.textContent = "Собрано " + picked.size + " / " + points.length +
+        (g.harvest ? " · 1 удобрение за осколок" : " · по 10 000 пыли и ещё 50 удобрений");
+    }
+    cv.onclick = function (e) {
+      e.stopPropagation();
+      if (busy || done) return;
+      var r = cv.getBoundingClientRect(), x = (e.clientX-r.left)*FW/r.width, y = (e.clientY-r.top)*FH/r.height;
+      var nearest = -1, distance = 10;
+      points.forEach(function (p,i) {
+        var d = Math.hypot(x-p[0], y-p[1]);
+        if (d < distance) { nearest=i; distance=d; }
+      });
+      if (nearest < 0 || picked.has(nearest)) return;
+      picked.add(nearest); haptic("light"); paint();
+      try { localStorage.setItem(key, JSON.stringify(Array.from(picked))); } catch (_) {}
+      if (picked.size === points.length) claim();
+    };
+    function claim() {
+      if (busy || done) return;
+      busy = collect.disabled = leave.disabled = true;
+      collect.textContent = "Получаем подарки…";
+      farmCall("/api/farm/sack/claim", {}).then(function (r) {
+        if (r.error) { status.textContent = r.error; return; }
+        done = true;
+        points.forEach(function (_,i) { picked.add(i); });
+        paint(); haptic("success");
+        title.textContent = "Подарки получены!";
+        status.textContent = (r.dust ? "+120 000 пыли · " : "") + "+50 удобрений и медаль";
+        collect.style.visibility = "hidden";
+        try { localStorage.removeItem(key); } catch (_) {}
+      }).catch(function () { status.textContent = "Не удалось подтвердить награду. Проверь соединение и повтори."; })
+        .finally(function () { busy = collect.disabled = leave.disabled = false; collect.textContent = "Собрать всё"; });
+    }
+    paint();
+  }
+
   function renderFarm() {
     var s = F.state; if (!s) return;
     var now = farmNow();
     renderBreeding(s.breeding, now);
+    renderSack(s, now);
     setText($("dustpill"), "✦ " + formatGameNumber(s.dust));
     var rkNow = roofKey(s); if (F.decorIconKey !== rkNow) { F.decorIconKey = rkNow; decorIcon($("decoricon"), ROOF_PAL[rkNow]); }
     gemPill();
@@ -5893,7 +6159,10 @@
       setTimeout(function () { if (cm) { sceneShake(380); haptic("medium"); } else haptic("medium"); }, 500 + d * 700 + (cm ? 840 : 0)); d++; });
     F.evSeen = nk; try { localStorage.setItem("farm_evseen", JSON.stringify(nk)); } catch (e) {}
   }
-  function applyFarmPatch(s, patch, hybrid) {
+  function applyFarmPatch(s, patch, hybrid, loot) {
+    if (patch.kind === "harvest-pack") return patch.patches.every(function (step,i) {
+      return applyFarmPatch(s, step, loot[i].hybrid);
+    });
     if (!s) return false;
     if (patch.kind === "winter-tree") {
       s.yard = Object.assign({}, s.yard, { winter_tree: patch.item });
@@ -5926,8 +6195,15 @@
       s.plots[plot.idx] = Object.assign({}, current, plot);
       s.water = patch.water;
     } else if (patch.kind === "harvest") {
+      if (plot.idx === 4 && s.sack) s.sack.waiting = false;
       s.plots[plot.idx] = plot;
       if (patch.dust != null) s.dust = patch.dust;
+      if (patch.sack_fert_count != null) {
+        var fertilizer = s.barn.find(function (it) { return it.strain === "p:fert"; });
+        if (fertilizer) fertilizer.count = patch.sack_fert_count;
+        else s.barn.push({ strain: "p:fert", count: patch.sack_fert_count });
+        s.products["p:fert"] = patch.sack_fert_product;
+      }
       if (patch.barn) {
         var crop = s.barn.find(function (it) { return it.strain === patch.barn.strain; });
         if (crop) crop.count = patch.barn.count;
@@ -5997,6 +6273,7 @@
       } else if (screen === "farm" && F.state && !(F.bookEl && F.bookEl.isConnected)) {
         renderFarm();
         maybeShowBreeding();
+        if (harvestLoot.length && !lootTimer) scheduleLoot();
         var forecast = F.state.weather, at = Date.now();
         if (!document.hidden && forecast && forecast.today && forecast.today.until <= farmNow() && at >= farmWeatherRetryAt) {
           farmWeatherRetryAt = at + 60000;
@@ -6114,6 +6391,8 @@
   }
   function plotTap(pl) {
     var s = F.state, now = farmNow();
+    if (pl.idx === 4 && !pl.locked && !pl.crop && !pl.crater && !pl.coal && s.sack && now < s.sack.until)
+      return $("sackbar").click();
     if (pl.locked) {
       if (F.unlocking) return;
       if (pl.idx !== s.unlocked) return toast("Сначала открой предыдущую грядку");
@@ -6192,40 +6471,18 @@
       var gemX = mk.indexOf("g2") >= 0; if (gemX) gain *= 2;                        // бирюзовая самоцветная пыль — ещё ×2
       var mossX = inf.s.shape === "moss" && activeMonos(s, now).some(function (e) { return e.kind === "moss"; }); if (mossX) gain *= 2;   // мох захватил ферму — мох ×2
       s.marks = marksOf(s).filter(function (m) { return !(m.idx === pl.idx && (m.kind === "star" || m.kind === "myth" || m.kind === "g2" || m.kind === "gseed" || m.kind === "gcross")) && !(inf.s.myth && (m.kind === "myth" || m.kind === "mythripe")); });
-      var ptN = pl.fert_c ? Math.max(2, Math.round(inf.s.points * (1 - Math.min(.6, pl.fert_c / (inf.s.minutes * 60))))) : inf.s.points;   // удобренное — очки по фактическому времени (как на сервере)
-      var pts = " · +" + ptN + " " + plural(ptN, "очко", "очка", "очков");
       haptic("success"); addFx("harvest", pl.idx, inf.s);
       var oddW = inf.s.odd ? 1700 : 0;                                              // странное: сначала глаз над грядкой, урожай летит потом
       if (inf.s.odd) { (F.oddFx = F.oddFx || []).push({ i: pl.idx, t0: Date.now() }); farmAnim(); setTimeout(function () { haptic("medium"); }, 480); setTimeout(function () { haptic("light"); }, 1150); }
-      if (hasB) { var gx0 = gain; setTimeout(function () { floatText(pl.idx, "+" + gx0 + " в амбар" + pts); flyFruit(pl.idx, inf.s, gx0); }, oddW); barnAdd(inf.s.odd ? "p:eye" : inf.s.id, gain);
-        if (inf.s.shape === "grain" && showerNow(now)) { (s.wet = s.wet || []).push({ strain: inf.s.id, n: gain, dry_at: now + 3600 }); setTimeout(function () { floatText(pl.idx, "колосья мокрые — час сохнут", "big"); }, 700); } }
-      else { floatText(pl.idx, "+" + formatGameNumber(gain * inf.s.dust) + " ✦" + pts); s.dust += gain * inf.s.dust; flyDust(pl.idx); }
-      if (gemX) setTimeout(function () { floatText(pl.idx, "самоцвет: урожай ×2!", "big"); }, starX ? 700 : 250);
-      if (starX) setTimeout(function () { floatText(pl.idx, "созвездие: урожай ×2!", "big"); }, 250);
-      else if (mossX) setTimeout(function () { floatText(pl.idx, "мох разросся: ×2!", "big"); }, 250);
-      if (mythX) { var md = gain * inf.s.dust * 2; s.dust += md; setTimeout(function () { floatText(pl.idx, "мифическая пыль +" + formatGameNumber(md) + " ✦", "big"); flyDust(pl.idx); }, 300); }
+      if (hasB) { var gx0 = gain; setTimeout(function () { flyFruit(pl.idx, inf.s, gx0); }, oddW); barnAdd(inf.s.odd ? "p:eye" : inf.s.id, gain);
+        if (inf.s.shape === "grain" && showerNow(now)) { (s.wet = s.wet || []).push({ strain: inf.s.id, n: gain, dry_at: now + 3600 }); } }
+      else { s.dust += gain * inf.s.dust; flyDust(pl.idx); }
+      if (mythX) { s.dust += gain * inf.s.dust * 2; flyDust(pl.idx); }
       var hon = pl.honey;                                                           // мёд: таймер не дошёл — пропал; дошёл, а улей не знал — баночка в улей
-      if (hon && !hon.got) { if (hon.until > now) setTimeout(function () { floatText(pl.idx, "пчёлы не успели — мёда нет", "big"); }, starX || gemX || mossX ? 1100 : 650); else hiveAdd(hon.item, 1); }
+      if (hon && !hon.got && hon.until <= now) hiveAdd(hon.item, 1);
       s.plots[pl.idx] = { idx: pl.idx, crop: null }; renderFarm();   // сразу, не дожидаясь сервера
       if (!inf.s.myth && !inf.s.odd) setTimeout(function () { flySeeds(pl.idx, inf.s); }, 260);   // странное — семя может и не остаться: летит после ответа
-      var tH = Date.now();
-      return farmCall("/api/farm/harvest", { idx: pl.idx }).then(function (r) {
-        if (r.error) return;
-        if (r.double) { evFx("double", pl.idx); floatText(pl.idx, "×2 щедрый урожай!", "big"); }
-        if (r.comet) floatText(pl.idx, "комета! +" + formatGameNumber(r.comet) + " ✦", "big");
-        if (r.frost) { evFx("frost", pl.idx, 350); setTimeout(function () { haptic("medium"); floatText(pl.idx, "грядку сковал лёд", "big"); }, 600); }
-        (r.thawed || []).forEach(function (ti, n) { evFx("thaw", ti, 150 + n * 180); setTimeout(function () { haptic("light"); floatText(ti, "лёд растаял", "big"); }, 600 + n * 180); });
-        if (r.sunbeam >= 0) {                                                     // луч падает ~0,45 с — надпись и отдача в момент удара
-          (F.beamFx = F.beamFx || []).push({ i: r.sunbeam, t0: Date.now() }); farmAnim(); haptic("light");
-          setTimeout(function () { haptic("success"); floatText(r.sunbeam, "луч солнца — созрело!", "big"); }, 440);
-        }
-        if (inf.s.odd) setTimeout(function () { if (r.seeds) flySeeds(pl.idx, inf.s); setTimeout(function () { floatText(pl.idx, !r.seeds ? "…семени не осталось" : "…осталось странное семя", "big"); }, 450); }, Math.max(0, 1900 - (Date.now() - tH)));
-        else if (r.seeds) setTimeout(function () { floatText(pl.idx, "+" + r.seeds + " " + plural(r.seeds, "семя", "семени", "семян") + " в инвентарь", "seedf"); }, 450);
-        if (r.vinyl || r.card) F.items = null;
-        var next = function () { if (r.vinyl) showVinyl(r.vinyl.id, r.vinyl, r.vinyls || (r.farm && r.farm.vinyls)); };
-        var next2 = r.card ? function () { showCardFound(r.card, next); } : next;   // тайная карта при сборе (его решение 2026-11-20)
-        if (r.hybrid) setTimeout(function () { showHybrid(r.hybrid, next2); }, 500); else if (r.vinyl || r.card) setTimeout(next2, 500);
-      }).catch(function () {});
+      return queueHarvest(pl);
     }
     if (F.sel === "fert") {                                                         // удобрение: оставшееся время сразу сокращается (как на сервере)
       var starter = breedingStarter(F.state) > 0, fb2 = barnOf("p:fert"), fn = pl.fert || 0;
@@ -6467,18 +6724,128 @@
       if (opt.back) sh.appendChild(btn("Назад", "ghost", function () { close(); opt.back(); }));
     });
   }
-  function showHybrid(h, then) {
+  // Reserve the place in farmWrites on the first tap. A planting or any other
+  // mutation flushes this pack before its own request, even during the debounce.
+  var harvestQueue = null, harvestLoot = [], lootTimer = 0, landingUntil = 0;
+  function flushHarvest() {
+    var batch = harvestQueue;
+    if (!batch) return;
+    harvestQueue = null;
+    clearTimeout(batch.timer);
+    batch.release();
+  }
+  window.addEventListener("pagehide", flushHarvest);
+  document.addEventListener("visibilitychange", function () { if (document.hidden) flushHarvest(); });
+  function receiveHarvest(pub, reply) {
+    if (!reply.loot || !F.state || pub !== F.state.pub) return;
+    reply.loot.forEach(function (r) {
+      if (r.vinyl || r.card) F.items = null;
+      if (r.frost) evFx("frost", r.idx, 350);
+      if (r.double) evFx("double", r.idx);
+      (r.thawed || []).forEach(function (idx) { evFx("thaw", idx); });
+      if (r.sunbeam >= 0) {
+        (F.beamFx = F.beamFx || []).push({i:r.sunbeam,t0:Date.now()}); farmAnim();
+      }
+      if (r.hybrid || r.vinyl || r.card || r.sackFert)
+        harvestLoot.push({ pub:pub, result:r });
+    });
+    var failed = reply.loot.filter(function (r) { return r.error; });
+    if (failed.length) toast(failed.length === 1 ? failed[0].error : "Не удалось собрать грядок · " + failed.length);
+    if (harvestLoot.length) scheduleLoot();
+  }
+  function queueHarvest(pl) {
+    // Pages and the Worker can roll out in either order. Never retry a submitted harvest.
+    if (!F.state.harvest_pack) {
+      var pub = F.state.pub;
+      return farmCall("/api/farm/harvest", {idx:pl.idx}).then(function (result) {
+        if (!result.error) receiveHarvest(pub, {loot:[Object.assign({idx:pl.idx},result)]});
+      }).catch(function () {});
+    }
+    if (harvestQueue && harvestQueue.picks.some(function (p) { return p.idx === pl.idx; })) return;
+    if (!harvestQueue) {
+      var batch = harvestQueue = { picks: [], pub: F.state.pub };
+      var gate = new Promise(function (resolve) { batch.release = resolve; });
+      batch.request = farmCall("/api/farm/harvest-pack", { picks: batch.picks }, gate).then(function (reply) {
+        receiveHarvest(batch.pub, reply);
+      }).catch(function () {}); // farmCall reloads the authoritative state on failure
+    }
+    var q = harvestQueue;
+    q.picks.push({idx:pl.idx, crop:pl.crop, planted:pl.planted});
+    clearTimeout(q.timer);
+    q.timer = setTimeout(flushHarvest, 1000);
+    return q.request;
+  }
+  function scheduleLoot() {
+    clearTimeout(lootTimer);
+    lootTimer = setTimeout(function show() {
+      lootTimer = 0;
+      if (!harvestLoot.length || document.body.dataset.screen !== "farm" || !F.state || document.hidden) return;
+      if (F.pending || performance.now() < landingUntil || document.querySelector(".sheet-wrap,.thanks-wrap,dialog[open]")) {
+        lootTimer = setTimeout(show, 350); return;
+      }
+      var loot = harvestLoot.splice(0).filter(function (x) { return x.pub === F.state.pub; });
+      if (loot.length) showHarvestPack(loot);
+    }, 400);
+  }
+  function showHarvestPack(loot) {
+    var cards = [], fert = 0;
+    loot.forEach(function (entry) {
+      var r = entry.result;
+      fert += r.sackFert || 0;
+      if (r.hybrid) cards.push({ hybrid:r.hybrid });
+      if (r.vinyl) cards.push({ vinyl:r.vinyl });
+      if (r.card) cards.push({ card:r.card });
+    });
+    if (fert) cards.push({fert:fert});
+    if (!cards.length) return;
     sheet(function (sh, close) {
-      var mut = { shape: " · мутация: новая форма!", color: " · мутация: новый цвет!", both: " · мутация: новые форма и цвет!" }[h.mutation] || "";
-      var n = el("div", "mono", (h.fresh ? "Новый сорт!" : "Семя гибрида") + mut); n.style.color = "var(--gold)"; sh.appendChild(n);
-      var cv = el("canvas", "pix bigseed"); cropIcon(cv, h); sh.appendChild(cv);
-      sh.appendChild(el("h3", "", h.name));
-      var tier = SEEDTIER[h.tier] || SEEDTIER.common, sub = el("div", "sub"), tb = el("b", "", tier[0]); tb.style.color = tier[1]; sub.appendChild(tb);
-      sub.append(" · " + strainCode(h) + " · от «" + h.parents[0] + "» и «" + h.parents[1] + "»"); sh.appendChild(sub);
-      sh.appendChild(el("div", "sub", describe(h)));
-      if (h.bonus) { var bn = el("div", "sub bonus", "★ " + (F.state.bonuses || {})[h.bonus]); sh.appendChild(bn); }
-      sh.appendChild(el("div", "sub", "Семя в инвентаре. Можно посадить или выставить в свою лавку — там оно стоит ✦ " + h.price + "."));
-      sh.appendChild(btn("Отлично", "", function () { close(); if (then) setTimeout(then, 250); }));
+      sh.classList.add("harvest-pack");
+      sh.classList.toggle("multiple", cards.length > 1);
+      var pos = 0, face = el("div","loot-face"), counter = el("b"), nav = el("div","loot-nav");
+      var prev = btn("←","ghost",function () { move(-1); }), next = btn("→","ghost",function () { move(1); });
+      prev.setAttribute("aria-label","Назад"); next.setAttribute("aria-label","Дальше");
+      nav.append(prev,counter,next); nav.hidden = cards.length === 1;
+      face.setAttribute("aria-live","polite");
+      sh.append(el("h3","","Находки"),face,nav,btn("Принять всё","",function () { haptic("success"); close(); }));
+      function move(n) { pos = (pos+n+cards.length)%cards.length; haptic("light"); paint(); }
+      var start;
+      face.addEventListener("touchstart", function (e) { start = e.touches[0]; }, {passive:true});
+      face.addEventListener("touchend", function (e) {
+        if (!start || cards.length < 2) return;
+        var t=e.changedTouches[0], dx=t.clientX-start.clientX, dy=t.clientY-start.clientY;
+        start=null;
+        if (Math.abs(dx)>40 && Math.abs(dx)>Math.abs(dy)*1.4) move(dx<0 ? 1 : -1);
+      }, {passive:true});
+      function paint() {
+        var entry=cards[pos], cv=el("canvas","pix"), h=entry.hybrid, v=entry.vinyl, c=entry.card;
+        face.replaceChildren(); face.scrollTop=0;
+        counter.textContent=(pos+1)+" / "+cards.length;
+        if (entry.fert) {
+          itemIcon(cv,"p:fert");
+          face.append(el("b","","Мешок урожая"),cv,el("h3","","+"+entry.fert+" "+plural(entry.fert,"удобрение","удобрения","удобрений")),
+            el("div","sub","Добавлено в амбар"));
+        } else if (h) {
+          var mut={shape:"новая форма", color:"новая расцветка", both:"новая форма и расцветка"}[h.mutation];
+          cropIcon(cv,h); face.append(el("b","",(h.fresh?"Новый сорт":"Семя гибрида")+(mut?" · "+mut:"")),cv,
+            el("h3","",h.name),el("div","sub",(SEEDTIER[h.tier]||SEEDTIER.common)[0]+" · "+strainCode(h)),
+            el("div","",describe(h)),el("div","sub",h.parents.join(" × ")));
+          if (h.bonus) face.appendChild(el("div","sub",F.state.bonuses[h.bonus]));
+          face.appendChild(el("div","sub","Цена в лавке · ✦ "+formatGameNumber(h.price)));
+        } else if (v) {
+          var title=el("h3","","Пластинка");
+          face.append(el("b","",v.duplicate?"Повтор · +"+formatGameNumber(v.dust)+" ✦":"Новая пластинка"),cv,title,
+            el("div","sub",TIER[v.tier][0]+" · "+FINISH[v.finish]));
+          loadReleases().then(function () {
+            if (!cv.isConnected) return;
+            var track=F.trackById[v.id];
+            if (track) { title.textContent=track.title; drawVinyl(cv,track,64,v.tier,v.finish); }
+            else title.textContent="Пластинка № "+v.id;
+          });
+        } else if (c) {
+          cardThumb(cv,c.kind); face.append(el("b","","Тайная карта"),cv,el("h3","",CARDK[c.kind][0]+(c.foil?" · фольга":"")),el("div","","№ "+(c.serial||c.id)));
+        }
+      }
+      paint();
     });
   }
 
@@ -8995,6 +9362,8 @@
   }
 
   var EVENT_MEDALS = {
+    winter_sack: ["Зимние подарки", "СОБЫТИЕ", "ЗИМНИЕ ПОДАРКИ", ["#fff0bb","#ffc164","#49132a","#b82d48"],
+      "M7 29H27V58H7ZM37 29H57V58H37ZM3 16H27V26H3ZM37 16H61V26H37ZM29 15H35V58H29ZM32 14C1 18 10 -9 26 4L32 11 38 4C54 -9 63 18 32 14ZM26 11C14 -1 13 12 26 11ZM38 11C51 12 50 -1 38 11Z"],
     breeding: ["Событие селекции", "СОБЫТИЕ", "СЕЛЕКЦИИ", ["#f6dcff", "#ab76d2", "#2a143b", "#7548ae"],
       "M30 61V37C26 24 19 17 9 12l4-3c8 4 14 9 19 18 4-8 10-13 18-18l4 3C43 18 36 25 34 37v24ZM8 10C4 7 3 4 4 0c17 1 26 9 24 26-9-1-15-5-18-10l9 2c-3-3-7-6-11-8ZM56 10c4-3 5-6 4-10-17 1-26 9-24 26 9-1 15-5 18-10l-9 2c3-3 7-6 11-8ZM10 36c10 0 17 6 19 13-9 1-17-3-19-13ZM54 36c-10 0-17 6-19 13 9 1 17-3 19-13Z"],
     tea: ["Чайное событие", "ЧАЙНОЕ", "СОБЫТИЕ", ["#ffe8ae", "#bd7a37", "#351719", "#a16131"], "p:tea"],
@@ -9433,6 +9802,7 @@
     b.onclick = function () { var to = b.dataset.go; if (to === "home") home(); else if (to === "farm") openFarm(); else if (to === "farm-neighbors") openNeighbors(); };
   });
   function back() {
+    if ($("sackdialog")) { $("sackdialog").lastChild.click(); return; }
     var dw = document.querySelector(".dgwrap"); if (dw && dw._close) { dw._close(); return; }   // открыто подземелье — «Назад» закрывает его
     var cur = document.body.dataset.screen, ws = document.querySelectorAll(".sheet-wrap");
     if (ws.length) {

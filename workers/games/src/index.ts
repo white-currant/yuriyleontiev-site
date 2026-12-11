@@ -466,17 +466,17 @@ function firstPlayAt(ev: any[][], slices: any[][], from: number, until: number) 
   return first < until ? first : 0;
 }
 
-const FARM_ACTIONS = new Set(["plant", "water", "harvest", "dig", "fill", "fertilize", "gemdust", "crater", "coal"]
+const FARM_ACTIONS = new Set(["plant", "water", "harvest", "harvest-pack", "dig", "fill", "fertilize", "gemdust", "crater", "coal"]
   .map((action) => "/api/farm/" + action));
 const FARM_PAUSE_ALLOWED = new Set(["/api/farm", "/api/farm/storage", ...FARM_ACTIONS, ...["sell", "seed-dust", "chest", "leave"].map((action) => "/api/farm/" + action)]);
 const FARM_ACTION_COST = 400; // Быстрая серия разрешена, постоянный поток ограничен по аккаунту.
 const FARM_ACTION_CAPACITY = 12 * FARM_ACTION_COST;
-async function allowFarmAction(uid: number) {
+async function allowFarmAction(uid: number, count = 1) {
   const replenished = "MIN(?4, f_action_rate.credit_ms + MAX(0, excluded.updated_ms - f_action_rate.updated_ms))";
   const result = await q(`INSERT INTO f_action_rate (user, updated_ms, credit_ms) VALUES (?1, ?2, ?4 - ?3)
     ON CONFLICT(user) DO UPDATE SET updated_ms = MAX(f_action_rate.updated_ms, excluded.updated_ms),
       credit_ms = ${replenished} - ?3
-    WHERE ${replenished} >= ?3 RETURNING 1`, [uid, Date.now(), FARM_ACTION_COST, FARM_ACTION_CAPACITY]);
+    WHERE ${replenished} >= ?3 RETURNING 1`, [uid, Date.now(), count * FARM_ACTION_COST, FARM_ACTION_CAPACITY]);
   return result.length > 0;
 }
 
@@ -660,7 +660,9 @@ async function handle(req: Request, env: any): Promise<Response> {
   try { body = await req.json(); } catch { /* пустое тело */ }
   // Старые клиенты могут закрыть ранее открытый экран, не обращаясь к таблицам капчи.
   if (url.pathname === "/api/farm/leave") return json({ ok: true });
-  if (FARM_ACTIONS.has(url.pathname) && !(await allowFarmAction(user.id)))
+  const pack = url.pathname === "/api/farm/harvest-pack";
+  if (pack && !farm.validPicks(body?.picks)) return json({error: "Проверь выбранные грядки"}, 400);
+  if (FARM_ACTIONS.has(url.pathname) && !(await allowFarmAction(user.id, pack ? body.picks.length : 1)))
     return json({ error: "Слишком много действий подряд. Подожди немного." }, 429);
   switch (url.pathname) {
     case "/api/playtime": await recordPlay(user.id, String(body.game || ""), body.seconds); return json({ ok: true });
@@ -701,6 +703,8 @@ async function handle(req: Request, env: any): Promise<Response> {
     case "/api/farm/crater": return json(await farm.fixCrater(user, Number(body.idx)));
     case "/api/farm/coal": return json(await farm.takeCoal(user, Number(body.idx)));
     case "/api/farm/slimes": return json(await farm.slimesDone(user));
+    case "/api/farm/harvest-pack": return json(await farm.harvestPack(user, body.picks, receivedAt));
+    case "/api/farm/sack/claim": return json(await farm.claimSack(user));
     case "/api/farm/breeding/codes": return json(await farm.breedingCodes(user.id, Number(body?.started)));
     case "/api/farm/breeding/seen": return json(await farm.breedingIntroSeen(user.id, Number(body?.started)));
     case "/api/farm/notice": return json(await farm.noticeSeen(user, String(body.id || "").slice(0, 40)));
@@ -715,7 +719,7 @@ async function handle(req: Request, env: any): Promise<Response> {
       const compact = body?.compact === true;
       const result = action === "plant" ? await farm.plant(user, idx, String(body?.crop || ""), receivedAt, compact)
         : action === "water" ? await farm.water(user, idx, receivedAt, compact) : await farm.harvest(user, idx, receivedAt, compact);
-      if (typeof result.error === "string") await farm.auditPlotRejection(user.id, receivedAt, action, idx, result.error);
+      if ("error" in result && typeof result.error === "string") await farm.auditPlotRejection(user.id, receivedAt, action, idx, result.error);
       return json(result);
     }
     case "/api/farm/unlock": return json(await farm.unlock(user, body?.idx));

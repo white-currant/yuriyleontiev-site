@@ -656,10 +656,12 @@ async function mythSeed(uid: number) {                         // мифичес
   return view({ id, name, ...g });
 }
 async function checkMono(uid: number) {
-  const t = now(), [[unlocked]] = await q("SELECT unlocked FROM f_farms WHERE user = ?", [uid]), open = Number(unlocked);
+  const t = now(), [[unlocked, sack]] = await q(`SELECT unlocked, ${SACK_ACTIVE} FROM f_farms WHERE user = ?`, [...sackArgs(uid,t), uid]), open = Number(unlocked);
   if (open < MONO_MIN) return null;
   const plots = await q("SELECT idx, crop FROM f_plots WHERE user = ? AND idx < ?", [uid, open]);
-  if (plots.length < open) return null;
+  // Count a landed sack as occupied without adding a crop to any event targets.
+  if (plots.length < open && !(sack && plots.length === open - 1 && !plots.some(([i]) => Number(i) === 4)
+      && !(await q("SELECT 1 FROM f_plotev WHERE user = ? AND idx = 4 AND kind IN ('crater','coal','burning')", [uid])).length)) return null;
   const ss = await strains(plots.map((p) => String(p[1]))), colors = new Set(plots.map((p) => ss[String(p[1])]?.color));
   const allMoss = plots.every((p) => ss[String(p[1])]?.shape === "moss");     // мох любой расцветки — главнее расцветки
   const kind = allMoss ? "moss" : colors.size === 1 ? MONO_OF[String([...colors][0])] : "";
@@ -679,7 +681,7 @@ async function checkMono(uid: number) {
   await logFeed("event", uid, null, kind);
   const out: any = { kind, until };
   if (kind === "constellation") {
-    const idxs = Array.from({ length: open }, (_, i) => i).sort(() => Math.random() - 0.5).slice(0, CONST_N);   // порядок случайный — линии идут зигзагом, а не обводят грядку
+    const idxs = plots.map(([i]) => Number(i)).sort(() => Math.random() - 0.5).slice(0, CONST_N);   // порядок случайный — линии идут зигзагом, а не обводят грядку
     await DB.batch(idxs.map((i, n) => DB.prepare("INSERT OR REPLACE INTO f_monomark (user, idx, kind, n, at, until) VALUES (?, ?, 'star', ?, ?, ?)").bind(uid, i, n, t, until)));
     out.plots = idxs;
   }
@@ -915,12 +917,14 @@ async function teaPrank(uid: number) {
 }
 
 const SLIME_EVENT_AT = Date.UTC(2026, 10, 20, 17, 1, 59) / 1000;
-const MEDAL_EVENTS = ["solstice", "constellation", "moss", "fire", "comet"];
+const MEDAL_EVENTS = ["winter_sack", "solstice", "constellation", "moss", "fire", "comet"];
 
 export async function achievementsOf(uid: number) {
   const [tea, events, farms] = await Promise.all([
     Number(uid) === TEA_PRANK_PLAYER ? teaPrank(uid) : null,
     q(`SELECT kind, started FROM f_mono WHERE user = ?1 AND started <= ?2
+      UNION ALL
+      SELECT 'winter_sack', started FROM f_sacks WHERE user = ?1 AND claimed IS NOT NULL
       UNION ALL
       SELECT 'breeding', started FROM f_breeding_player WHERE user = ?1 AND started <= ?2 AND hybrids >= goal
       ORDER BY started DESC, kind`, [uid, now()]),
@@ -989,12 +993,31 @@ export async function finishTeaPrank(uid: number, slots: unknown) {
   return teaPrank(uid);
 }
 
+const SACK_TIME = 7 * DAY;
+const SACK_ACTIVE = "EXISTS(SELECT 1 FROM f_sacks WHERE user = ? AND started <= ? AND started > ? AND claimed IS NULL)";
+function sackArgs(uid: number, t: number) { return [uid, t, t - SACK_TIME]; }
+const SACK_SQL = "SELECT started, harvest FROM f_sacks WHERE user = ? AND claimed IS NULL AND started <= ?";
+function sackView(rows: any[][]) {
+  if (!rows.length) return null;
+  const [start, harvest] = rows[0];
+  return { waiting: false, started: Number(start), until: Number(start) + SACK_TIME, harvest: !!Number(harvest) };
+}
+
+export async function claimSack(u: any) {
+  const t = now();
+  const [paid] = await q(`UPDATE f_sacks SET claimed = ? WHERE user = ? AND claimed IS NULL
+    AND started <= ? RETURNING harvest`, [t, u.id, t - SACK_TIME]);
+  if (!paid) return { error: "Мешок ещё не рассыпался или награда уже получена" };
+  return { fertilizer: 50, dust: Number(paid[0]) ? 0 : 120000, farm: await farmState(u) };
+}
+
 export async function farmState(u: any, preferred?: string[]) {
   if (Number(u.id) === TEA_PRANK_PLAYER) preferred = undefined; // розыгрыш использует слоты полного инвентаря
   // первым в пакете — «завести ферму, если её нет» (то же, что ensureFarm); новичку следом — стартовый мешок
   const pub0 = [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, "0")).join(""), t0 = now();
   const started = breedingStart, eventRead = started > 0 && t0 >= started;
   const reads = farmReads(u.id, t0, !!preferred);
+  reads.push([SACK_SQL, [u.id, t0]]);
   if (eventRead) reads.push([BREEDING_PROGRESS_SQL, [u.id, started]]);
   let pre: any[][][] | null = null;
   try { pre = await prefetch([["INSERT OR IGNORE INTO f_farms (user, pub, created, unlocked) VALUES (?, ?, ?, 3) RETURNING 1", [u.id, pub0, t0]], ...reads]); }
@@ -1022,9 +1045,11 @@ async function farmState1(u: any, t: number, started: number, eventRows?: any[][
   for (const [i, n, pl, c] of await q("SELECT idx, n, planted, credit FROM f_fert WHERE user = ?", [u.id])) if (by.get(Number(i)) && Number(by.get(Number(i))[2]) === Number(pl)) FER[Number(i)] = { n: Number(n), c: Number(c) };
   const kit = await kitchenOf(u.id);                           // один раз на запрос: раньше постройки, работы и уровни читались дважды, а работы — трижды
   const chicken_pen = kit.builds.includes("chicken_pen") ? { ...await chickenPenState(u.id, t), has_barn: kit.builds.includes("barn") } : null;
+  const sack = sackView(await q(SACK_SQL, [u.id, t]));
+  if (sack) sack.waiting = by.has(4) || ["coal", "crater", "burning"].includes(EVS[4]?.kind);
   const breeding = await breedingState(u.id, now(), started, eventRows);
   return {
-    ...breeding,
+    ...breeding, sack, harvest_pack: true,
     ...(preferred ? { storage_partial: ["inv", "barn", "chest"] } : {}),
     chicken_pen,
     ...(Number(u.id) === TEA_PRANK_PLAYER ? { tea_prank: await teaPrank(u.id) } : {}),
@@ -1046,6 +1071,8 @@ async function farmState1(u: any, t: number, started: number, eventRows?: any[][
 export async function dig(u: any, idx: number) {
   if (!(idx >= 0 && idx < PLOTS_MAX)) return { error: "Нет такой грядки" };
   await ensureFarm(u);
+  if (idx === 4 && (await q(`SELECT 1 WHERE ${SACK_ACTIVE} AND NOT EXISTS(SELECT 1 FROM f_plots WHERE user = ? AND idx = 4)`, [...sackArgs(u.id,now()), u.id])).length)
+    return { error: "Мешок нельзя выкопать" };
   const EVD = await plotEvents(u.id);
   if (EVD[idx]?.kind === "crater") return { error: "Сначала убери кратер" };
   if (EVD[idx] && (EVD[idx].kind === "burning" || EVD[idx].kind === "coal")) return { error: EVD[idx].kind === "burning" ? "Грядка горит — потуши её лейкой" : "Сначала забери уголь" };
@@ -1080,6 +1107,8 @@ export async function auditPlotRejection(uid: number, at: number, action: PlotAc
 export async function plant(u: any, idx: number, crop: string, receivedAt = Date.now(), compact = false) {
   if (!(Number.isInteger(idx) && idx >= 0 && idx < PLOTS_MAX) || !crop) return { error: "Нет такой грядки или семян" };
   await ensureFarm(u);
+  if (idx === 4 && (await q(`SELECT 1 WHERE ${SACK_ACTIVE}`, sackArgs(u.id,now()))).length)
+    return { error: "Центральная грядка отведена под мешок" };
   const [[unlocked]] = await q("SELECT unlocked FROM f_farms WHERE user = ?", [u.id]);
   if (idx >= Number(unlocked)) return { error: "Грядка ещё закрыта" };
   if ((await q("SELECT 1 FROM f_plots WHERE user = ? AND idx = ?", [u.id, idx])).length) return { error: "Грядка занята" };
@@ -1287,10 +1316,34 @@ export async function water(u: any, idx: number, receivedAt = Date.now(), compac
   return { points: POINTS_WATER, farm: await farmState(u) };
 }
 
-export async function harvest(u: any, idx: number, receivedAt = Date.now(), compact = false) {
+type Pick = { idx: number; planted: number; crop: string };
+export function validPicks(picks: unknown): picks is Pick[] {
+  return Array.isArray(picks) && picks.length > 0 && picks.length <= PLOTS_MAX &&
+    picks.every(p => p && Number.isInteger(p.idx) && p.idx >= 0 && p.idx < PLOTS_MAX &&
+      Number.isSafeInteger(p.planted) && p.planted > 0 && typeof p.crop === "string" && p.crop.length > 0 && p.crop.length <= 128) &&
+    new Set(picks.map(p => p.idx)).size === picks.length;
+}
+
+// Preserve tap order: each harvest changes the available parents, honey and weather effects.
+export async function harvestPack(u: any, picks: Pick[], receivedAt = Date.now()) {
+  if (!validPicks(picks)) return { error: "Проверь выбранные грядки" };
+  const loot: any[] = [], patches: any[] = [];
+  for (const pick of picks) {
+    const { farm_patch, ...reward }: any = await harvest(u, pick.idx, receivedAt, true, pick);
+    if (reward.error) await auditPlotRejection(u.id, receivedAt, "harvest", pick.idx, reward.error);
+    loot.push({ idx: pick.idx, strain: pick.crop, ...reward });
+    if (farm_patch) patches.push(farm_patch);
+  }
+  // One authoritative refresh at most, including rejected or unusual plots.
+  if (patches.length !== picks.length) return { loot, farm: await farmState(u) };
+  return { loot, farm_patch: { kind: "harvest-pack", patches } };
+}
+
+export async function harvest(u: any, idx: number, receivedAt = Date.now(), compact = false, pick?: Pick) {
   const previousEvents = compact ? await q(PLOT_EVENTS_SQL, [u.id]) : undefined;
   const EV = await plotEvents(u.id, previousEvents);
   if (EV[idx] && EV[idx].kind === "coal") {
+    if (pick) return { error: "На грядке уже уголь" };
     const result = await takeCoal(u, idx);
     if (!result.error) await plotAudit(u.id, receivedAt, "harvest", idx, "p:coal", 1, "coal").raw();
     return result;
@@ -1298,12 +1351,13 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
   if (EV[idx] && EV[idx].kind === "burning") return { error: "Грядка горит — потуши её лейкой или дождись угля" };
   const [p] = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ? AND idx = ?`, [u.id, idx]);
   if (!p) return { error: "Грядка пустая" };
+  if (pick && (p[1] !== pick.crop || Number(p[2]) !== pick.planted)) return { error: "На грядке уже другая посадка" };
   const honey = await honeyTick(u.id, EV);                                             // таймер мёда — свежий (ливень мог сдвинуть конец), досидевшее — в улей
   const t = now(), all = await q(`SELECT ${PLOT_COLS} FROM f_plots WHERE user = ?`, [u.id]), boost = await boostOf(u.id);
   const ss = await strains(all.map((x) => x[1])), s = ss[p[1]], win = await oddWin(u.id), st = stateOf(p, s, t, boost, fastAt(all, ss, idx, win));
   if (!st.ripe && !st.dead) return { error: "Ещё не созрело" };
   // грядку забирает ровно один запрос: повторное нажатие не заплатит дважды
-  if (!(await q("DELETE FROM f_plots WHERE user = ? AND idx = ? AND planted = ? RETURNING 1", [u.id, idx, p[2]])).length) return { error: "Уже собрано" };
+  if (!(await q("DELETE FROM f_plots WHERE user = ? AND idx = ? AND planted = ? AND crop = ? RETURNING 1", [u.id, idx, p[2], p[1]])).length) return { error: "Уже собрано" };
   const evHere = EV[idx] && EV[idx].kind;
   const hon = await q("DELETE FROM f_honey WHERE user = ? AND idx = ? RETURNING planted, until, got, item", [u.id, idx]);   // не досидело до конца таймера — мёда не будет
   const honeyLost = hon.length > 0 && Number(hon[0][0]) === Number(p[2]) && !Number(hon[0][2]) && Number(hon[0][1]) > t;
@@ -1315,7 +1369,7 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
     await q("DELETE FROM f_evlog WHERE user = ? AND kind = 'odd:win'", [u.id]);
   if (st.dead) {                                                       // засохшее — просто убрали (звезда созвездия на грядке остаётся)
     await plotAudit(u.id, receivedAt, "harvest", idx, s.id, 0, "withered").raw();
-    return { withered: true, farm: await farmState(u) };
+    return { withered: true, farm: pick ? undefined : await farmState(u) };
   }
   if (s && s.odd) await q("INSERT INTO f_evlog (user, kind, at) SELECT ?, 'odd:reaped', ? WHERE NOT EXISTS (SELECT 1 FROM f_evlog WHERE user = ? AND kind = 'odd:reaped')", [u.id, t, u.id]);   // первое странное собрано — гости дальше видят его как есть
   const marks = (await q("DELETE FROM f_monomark WHERE user = ? AND idx = ? AND kind IN ('star', 'myth', 'wild', 'g2', 'gseed', 'gcross') RETURNING kind, until", [u.id, idx]))
@@ -1334,7 +1388,12 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
   const [fz] = await q("DELETE FROM f_fert WHERE user = ? AND idx = ? RETURNING planted, credit", [u.id, idx]);
   const fFrac = fz && Number(fz[0]) === Number(p[2]) ? Math.min(.7, Number(fz[1]) / (s.minutes * 60)) : 0;
   const points = fFrac ? Math.max(POINTS_HARVEST_MIN, Math.round(s.points * (1 - fFrac))) : s.points;
-  const hasBarn = (await q("SELECT 1 FROM f_builds WHERE user = ? AND kind = 'barn'", [u.id])).length > 0;
+  const [[barnFlag, sackType]] = await q(`SELECT EXISTS(SELECT 1 FROM f_builds WHERE user = ? AND kind = 'barn'),
+    (SELECT harvest FROM f_sacks WHERE user = ? AND started <= ? AND started > ? AND claimed IS NULL)`,
+    [u.id, u.id, t, t - SACK_TIME]);
+  const hasBarn = !!Number(barnFlag);
+  const landed = idx !== 4 && !all.some(([i]) => Number(i) === 4) && !["coal","crater","burning"].includes(EV[4]?.kind);
+  const sackFert = landed && sackType === 1 ? (Math.random() < .25 ? 2 : 1) : 0;
   const cometDust = evHere === "comet" ? COMET_DUST_X * s.dust : 0;      // комета: прибавка пыли сразу, сверх урожая
   const mythDust = mythNear ? crop * s.dust * 2 : 0;
   const dust = (hasBarn ? 0 : crop * s.dust) + cometDust + mythDust;
@@ -1344,6 +1403,8 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
     ? DB.prepare(`INSERT INTO f_barn (user, strain, count) VALUES (?, ?, ?)
                   ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count RETURNING count`).bind(u.id, s.odd ? "p:eye" : s.id, crop)
     : DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust + ? WHERE user = ? RETURNING dust").bind(dustContext("harvest_to_dust", { item: s.id, quantity: crop, unitPrice: s.dust }), crop * s.dust, u.id)];
+  if (sackFert) writes.push(DB.prepare(`INSERT INTO f_barn(user,strain,count) VALUES(?,'p:fert',?)
+    ON CONFLICT(user,strain) DO UPDATE SET count=count+excluded.count RETURNING count`).bind(u.id, sackFert));
   writes.push(plotAudit(u.id, receivedAt, "harvest", idx, s.id, crop));
   if (wetGrain) writes.push(DB.prepare("INSERT INTO f_wet (user, strain, n, dry_at) VALUES (?, ?, ?, ?)").bind(u.id, s.id, crop, t + WET_DRY));
   if (cometDust + mythDust) writes.push(DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust + ? WHERE user = ?").bind(dustContext("harvest_bonus", { item: s.id, cometDust, mythDust }), cometDust + mythDust, u.id));
@@ -1365,6 +1426,13 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
   const neighbors = all.filter(([i, crop]) => crop !== p[1] && ss[crop] && !ss[crop].myth &&
     Math.max(Math.abs(Math.floor(Number(i) / 3) - row), Math.abs(Number(i) % 3 - col)) === 1);
   const near = neighbors.filter((x) => stateOf(x, ss[x[1]], t, boost, fastAt(all, ss, Number(x[0]), win)).ripe);
+  // Virtual pollen only. Never create a sellable seed, overwrite a plot, or inherit a special flag.
+  if (landed && sackType === 0 && !s.myth) {
+    const parent = { ...CROPS.wheat, id: "winter-sack", name: "Мешок селекционера", dust: 10000,
+      minutes: s.minutes, thirst: s.thirst, vinyl: s.vinyl, shape: s.odd ? "grain" : s.shape };
+    ss[parent.id] = parent;
+    near.push([4, parent.id]);
+  }
   // розовая самоцветная пыль: гибрид наверняка — с соседом другого сорта (зрелость не нужна), а нет соседа — с базовым растением станции;
   // новая форма и новый цвет выпадают втрое чаще
   const gcross = !s.myth && !s.odd && marks.includes("gcross");
@@ -1386,7 +1454,7 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
     const [, , discovery, hybridSeed, , , breedingDiscovery] = await DB.batch([
       DB.prepare("INSERT OR IGNORE INTO f_strains (id, name, genes, created) VALUES (?, ?, ?, ?)").bind(h.id, h.name, genes, foundAt),
       DB.prepare(`INSERT INTO f_strain_origin (strain, breeder, mutation, parent_a, parent_b, parent_a_id, parent_b_id)
-        SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`).bind(h.id, u.id, mutation || "none", s.name, other.name, s.id, other.id),
+        SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`).bind(h.id, u.id, mutation || "none", s.name, other.name, s.id, other.id === "winter-sack" ? null : other.id),
       DB.prepare(`INSERT INTO f_evlog (user, kind, at) SELECT ?, ?, ?
                   WHERE NOT EXISTS (SELECT 1 FROM f_inv WHERE user = ? AND strain = ?) RETURNING 1`)
         .bind(u.id, SEED_DROP_KEY + h.id, foundAt, u.id, h.id),
@@ -1424,8 +1492,8 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
                       DB.prepare("INSERT INTO f_evlog (user, kind, at) VALUES (?, 'sun', ?)").bind(u.id, t)]);
     }
   }
-  const result = { card, crop, dust, wet: wetGrain ? t + WET_DRY : 0, honey_lost: honeyLost, comet: cometDust, myth_dust: mythDust, star, moss2: mossX, gem2, frost, thawed, sunbeam, barn: hasBarn, points, rain, double, seeds, hybrid, vinyl };
-  const vinyls = vinyl ? (await q(`SELECT item, tier, finish, count FROM g_items
+  const result = { sackFert, card, crop, dust, wet: wetGrain ? t + WET_DRY : 0, honey_lost: honeyLost, comet: cometDust, myth_dust: mythDust, star, moss2: mossX, gem2, frost, thawed, sunbeam, barn: hasBarn, points, rain, double, seeds, hybrid, vinyl };
+  const vinyls = vinyl && !pick ? (await q(`SELECT item, tier, finish, count FROM g_items
     WHERE user = ? AND game = 'farm' AND kind = 'vinyl' AND item = ?`, [u.id, vinyl.id]))
     .map(([id, tier, finish, count]) => ({ id, tier, finish, count: Number(count) })) : undefined;
   if (compact && previousEvents?.length === 0 && !s.odd && !s.myth && !marks.length &&
@@ -1438,11 +1506,14 @@ export async function harvest(u: any, idx: number, receivedAt = Date.now(), comp
     if (hasBarn) for (const id of cropProductKeys(s)) products[id] = productInfo(id, {});
     if (honey) delete honey[idx];
     return { ...result, vinyls, farm_patch: {
+      sack_fert_product: sackFert ? PRODUCTS["p:fert"] : undefined,
+      sack_fert_count: sackFert ? Number(extra[0].results[0].count) : undefined,
       kind: "harvest", plot: { idx, crop: null }, dust: balance, seeds: seedRows,
       barn: hasBarn ? { strain: s.id, count: Number(row.count) } : undefined,
       seed_drop_until: seedDropUntil, products, honey: await compactHoney(u.id, honey), now: now(),
     } };
   }
+  if (pick) return result;
   const state = await farmState(u);
   return { ...result, farm: vinyls ? { ...state, vinyls } : state };
 }
@@ -2739,7 +2810,7 @@ export async function market(u: any, hidden: number[], exact?: unknown, seedPage
     return { error: "Раздел лавки не найден" };
   const strain = typeof exact === "string" && /^h[0-9a-f]{10}$/.test(exact) ? exact : "";
   if (exact != null && !strain) return { offers: [], items: [], strains: {}, products: {}, bonuses: BONUSES };
-  if (!strain && category && category !== "seed") {
+  if (!strain && (category === "crop" || category === "food" || category === "fert")) {
     return { offers: [], ...await marketItems(u.id, hidden, category), bonuses: BONUSES };
   }
   const filter = typeof seedPage === "string" ? /^(\d+):(\d+)$/.exec(seedPage) : null;
@@ -2871,7 +2942,7 @@ export async function forgetFarm(uid: number) {
                      "DELETE FROM f_gifts WHERE to_user = ?", "DELETE FROM f_daily WHERE user = ?", "DELETE FROM f_inv WHERE user = ?", "DELETE FROM f_stall WHERE user = ?", "DELETE FROM f_plotev WHERE user = ?", "DELETE FROM f_evlog WHERE user = ?", "DELETE FROM f_stars WHERE user = ?", "DELETE FROM f_cratercrop WHERE user = ?", "DELETE FROM f_mono WHERE user = ?", "DELETE FROM f_monomark WHERE user = ?", "DELETE FROM f_clumps WHERE user = ?", "DELETE FROM f_notify WHERE user = ?", "DELETE FROM f_orders WHERE user = ?", "DELETE FROM f_chest WHERE user = ?", "DELETE FROM f_prices WHERE user = ?",
                      "DELETE FROM f_sales WHERE seller = ?", "DELETE FROM f_barn WHERE user = ?", "DELETE FROM f_builds WHERE user = ?", "DELETE FROM f_jobs WHERE user = ?",
                      "DELETE FROM f_levels WHERE user = ?", "DELETE FROM f_jobtake WHERE user = ?",
-                     "DELETE FROM f_breeding_hybrid WHERE user = ?", "DELETE FROM f_breeding_player WHERE user = ?"]) await q(sql, [uid]);
+                     "DELETE FROM f_sacks WHERE user = ?", "DELETE FROM f_breeding_hybrid WHERE user = ?", "DELETE FROM f_breeding_player WHERE user = ?"]) await q(sql, [uid]);
   await q("DELETE FROM f_given WHERE from_user = ? OR to_user = ?", [uid, uid]);
   await q("DELETE FROM f_feed WHERE actor = ? OR target = ?", [uid, uid]);              // из ленты новостей — тоже
   // всё, что добавилось после (его решение 2026-11-20: удалил данные — теряешь всё наигранное): украшения, улей, подземелье…
