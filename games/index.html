@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612120119";
+    var BUILD = "202612122310";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -193,14 +193,10 @@
   .farm-actions { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .farm-actions .btn { margin-top: 0; min-height: 46px; font-size: 14.5px; }
   .farm-note { margin-top: 14px; font-size: 12.5px; color: var(--dim); text-align: center; }
-  .farm-loading { position: fixed; inset: 0; z-index: 29; display: grid; place-items: center; padding: 16px;
-                  background: rgba(9, 6, 18, .6); touch-action: none; }
-  .farm-loading-card { display: grid; justify-items: center; gap: 14px; padding: 24px 30px; border-radius: 18px;
-                       background: #17142c; border: 1px solid rgba(255, 255, 255, .12); color: var(--white); font-weight: 700; }
-  .farm-loading-spinner { width: 32px; height: 32px; border: 3px solid rgba(255, 213, 138, .25);
-                          border-top-color: var(--gold); border-radius: 50%; animation: farm-loading-spin .85s linear infinite; }
-  @keyframes farm-loading-spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .farm-loading-spinner { animation: none; } }
+  #farm[data-preview] .pills, #farm[data-preview] .farm-actions { visibility: hidden; }
+  #scenecv { background-size: 100% 100%; }
+  #farm-sync { min-height: 1.25em; }
+  #farm-sync-retry { margin: 6px auto 0; }
   .sheet-wrap { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-end; }
   .sheet { width: 100%; max-width: 520px; margin: 0 auto; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0;
     background: #17142c; border-top: 1px solid rgba(255, 255, 255, .1); animation: up .22s ease-out; }
@@ -1386,6 +1382,10 @@
     </div>
     <div class="farm-note" id="farm-pause-countdown" hidden></div>
     <div class="farm-note" id="farmnote"></div>
+    <div class="farm-note" id="farm-sync" hidden>
+      <span id="farm-sync-text" role="status"></span>
+      <button class="btn ghost" id="farm-sync-retry" type="button" hidden>Повторить</button>
+    </div>
   </section>
 
   <section class="screen" id="farm-shop" hidden>
@@ -1428,13 +1428,6 @@
     <div class="notice" id="nopetext">Открой игру из Телеграма — через бота StarGuardian.</div>
   </section>
 </main>
-<div class="farm-loading" id="farm-loading" role="status" hidden>
-  <div class="farm-loading-card">
-    <span class="farm-loading-spinner" aria-hidden="true"></span>
-    <span>Загружаю ферму…</span>
-  </div>
-</div>
-
 <script>
 (function () {
   // адрес сервера игр (Val Town); на локальной проверке можно передать ?api=
@@ -1496,6 +1489,11 @@
         throw error;
       }); });
   }
+  function readGame(path, body, controller) {
+    controller = controller || new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 10000);
+    return call(path, body, false, controller.signal).finally(function () { clearTimeout(timer); });
+  }
   var playScreen = "", playAt = null, playCarry = 0;
   function playFlush(keepalive) {
     if (playAt === null) return;
@@ -1537,10 +1535,12 @@
 
   function show(id) {
     ["home", "game", "nope", "farm", "farm-shop", "farm-neighbors", "farm-visit", "planets"].forEach(function (s) { $(s).hidden = s !== id; });
-    var was = document.body.dataset.screen; document.body.dataset.screen = id; scrollTo(0, 0);
+    var was = document.body.dataset.screen;
+    if (was === "farm" && id !== was && F.state && !F.pending) rememberFarmScene();
+    document.body.dataset.screen = id; scrollTo(0, 0);
     updateFarmWinter();
     playSelect(playGameFor(id));
-    if (was !== id) cancelFarmStorage();
+    if (was !== id) { cancelFarmStorage(); visitRequest = null; }
     if (farmSession && id.indexOf("farm") !== 0) leaveFarm();
     if (was === "farm-shop" && id !== was && shopSeedObserver) shopSeedObserver.disconnect();
     if (id !== "farm") dropGem();
@@ -1557,7 +1557,7 @@
   function nope(text) { $("nopetext").textContent = text; show("nope"); }
 
   // ---------- профиль ----------
-  var me = null, topData = null, topKey = "all";
+  var me = null, topData = null, topKey = "all", hallLoading = null;
   // рамки званий: [звание, ширина, высота, центр отверстия x, y, радиус отверстия] — в пикселях картинки ramki/zNN.webp (номер = место звания)
   var RANK_FRAMES = [["Ученик звёзд", 295, 312, 146.7, 148.8, 104.0], ["Ловец комет", 338, 321, 167.9, 159.1, 101.9], ["Чтец созвездий", 312, 328, 155.8, 173.0, 104.0],
     ["Заклинатель", 333, 346, 165.1, 167.8, 100.8], ["Звездочёт", 342, 345, 157.1, 174.7, 103.7], ["Маг туманностей", 364, 313, 172.0, 157.3, 104.2],
@@ -1750,15 +1750,35 @@
     tabNow = k; try { sessionStorage.setItem("guild-tab", k); } catch (e) {}
     document.querySelectorAll("#tabs button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.tab === k)); });
     ["games", "hall", "coll"].forEach(function (t) { $("tab-" + t).hidden = t !== k; });
+    if (k === "hall" && initData && !$("home").hidden) loadHall();
     if (k === "coll") { renderColl(); loadItems(); }                 // после мини-игры перечитать находки: старый список не скрывает новую карту
   }
   document.querySelectorAll("#tabs button").forEach(function (b) { b.onclick = function () { haptic("light"); setTab(b.dataset.tab); }; });
+  function loadHall() {
+    if (hallLoading) return hallLoading;
+    var list = $("list");
+    if (!topData) list.replaceChildren(el("li", "small-note", "Загружаю рейтинг…"));
+    hallLoading = readGame("/api/top").then(function (data) {
+      topData = data; renderTop();
+    }).catch(function () {
+      if (topData) return;
+      var row = el("li", "small-note", "Не удалось загрузить рейтинг. ");
+      row.appendChild(btn("Повторить", "ghost", loadHall));
+      list.replaceChildren(row);
+    }).finally(function () { hallLoading = null; });
+    return hallLoading;
+  }
   function home() {
     show("home"); if (window.checkGamesVersion) window.checkGamesVersion();
     if (tg && tg.BackButton) tg.BackButton.hide();
     round = null; busy = false; clearInterval(timer); stopAudio(false);
     if (tabNow === "coll") loadItems();
-    return Promise.all([call("/api/me").then(renderMe), call("/api/top").then(function (t) { topData = t; renderTop(); })]);
+    if (tabNow === "hall") loadHall();
+    return readGame("/api/me").then(renderMe).catch(function (e) {
+      if ($("home").hidden) return;
+      if (e.message === "Открой игру из Телеграма") nope("Открой игру из Телеграма — через бота StarGuardian.");
+      else toast("Не удалось загрузить профиль: " + e.message);
+    });
   }
 
   // ---------- раунд ----------
@@ -4540,15 +4560,16 @@
       .filter(function (id) { return typeof id === "string" && !isTool(id); }).slice(0, 48);
   }
   var farmCheck = null, farmWeatherRetryAt = 0;
-  function loadFarm(entering, light) {
+  function loadFarm(entering, light, controller) {
     var revision = farmRevision, canApply = !F.pending, session = farmSession;
-    return call("/api/farm", entering || light ? { quick_seeds: quickSeeds() } : {}).then(function (st) {
+    return readGame("/api/farm", entering || light ? { quick_seeds: quickSeeds() } : {}, controller).then(function (st) {
+      if (!st || !Array.isArray(st.plots)) throw new Error(st && st.error || "Сервер не вернул данные фермы");
       if (!entering && canApply && !F.pending && revision === farmRevision && session === farmSession) setFarm(st);
       return st;
     });
   }
   function checkFarmSummary() {
-    if (farmCheck || !farmSession || Date.now() - farmSnapshotAt < 180000 ||
+    if (farmOpening || farmCheck || !farmSession || Date.now() - farmSnapshotAt < 180000 ||
         document.body.dataset.screen !== "farm" || document.querySelector(".sheet-wrap,.thanks-wrap")) return;
     farmCheck = loadFarm(false, true).catch(function () {}).finally(function () { farmCheck = null; });
   }
@@ -4560,14 +4581,15 @@
   function cancelFarmStorage() {
     if (storageOpening) storageOpening.cancel();
   }
-  function openFarmStorage(parts, open) {
+  function openFarmStorage(parts, open, onError) {
     if (storageOpening) {
       storageOpening.parts = parts;
       storageOpening.open = open;
+      storageOpening.onError = onError;
       return storageOpening.promise;
     }
     var controller = new AbortController();
-    var ticket = { parts: parts, open: open }, timer, stop;
+    var ticket = { parts: parts, open: open, onError: onError }, timer, stop;
     var stopped = new Promise(function (_, reject) { stop = reject; });
     function clear() {
       clearTimeout(timer);
@@ -4607,12 +4629,18 @@
       clear();
       return ticket.open();
     }).catch(function (err) {
-      if (err) toast("Не получилось загрузить вещи: " + err.message);
+      if (!err || storageOpening !== ticket) return;
+      if (ticket.onError) ticket.onError();
+      else toast("Не получилось загрузить вещи: " + err.message);
     }).finally(clear);
     return ticket.promise;
   }
   var farmSession = null, farmOpening = null;
-  function leaveFarm() { cancelFarmStorage(); farmSession = null; }
+  function leaveFarm() {
+    cancelFarmStorage();
+    if (farmOpening) { farmOpening.abort(); farmOpening = null; }
+    farmSession = null;
+  }
   window.addEventListener("pagehide", leaveFarm);
   function farmCall(path, body, gate) {
     if (!gate) flushHarvest();
@@ -5364,7 +5392,7 @@
       if (ts - last < 120) return; last = ts; F.frame = (F.frame || 0) + 1;
       if (scr === "farm") barnWhisper();      // счётчик перерисовок — ровный шаг для покадровых анимаций
       var t = Date.now();
-      if (scr === "farm" && F.state) drawFarm($("scenecv"), 47, F.state.plots, farmNow(), t, F.state.rain_until > farmNow(), F.state.strains, F.state.dry_limit, true, F.state);
+      if (scr === "farm" && F.state) drawOwnFarm();
       if (scr === "farm-visit" && F.visiting) { var v = F.visiting, vn = farmNow();
         drawFarm($("visitcv"), v.seed, v.plots, vn, t, v.rain_until > vn, v.strains, v.dry_limit, false, v); }
     };
@@ -6387,38 +6415,77 @@
       }
     }, 1000);   // подписи «сколько осталось»
   }
-  function openFarm() {
-    if (farmOpening) return farmOpening;
-    var screen = document.body.dataset.screen;
-    haptic("light");
-    if (farmSession && F.state && (screen === "farm-neighbors" || screen === "farm-shop")) {
-      show("farm");
-      renderFarm();
-      farmLoop(); farmAnim();
-      showNotice(); maybeShowBreeding(); slimeRaid();
-      return Promise.resolve(F.state);
-    }
-    var revision = farmRevision, canApply = !F.pending, loading = $("farm-loading");
-    loading.hidden = false;
-    farmOpening = loadFarm(true).then(function (st) {
-      if (document.body.dataset.screen !== screen) {
-        if (document.body.dataset.screen.indexOf("farm") !== 0) leaveFarm();
-        return;
-      }
-      farmSession = {};
-      show("farm");
-      loadReleases();
-      if (!F.state || (canApply && !F.pending && revision === farmRevision)) setFarm(st);
-      else renderFarm();
-      farmLoop(); farmAnim(); showNotice(); maybeShowBreeding(); slimeRaid();
-    }).catch(function (e) {
-      toast("Не получилось: " + e.message);
-    }).finally(function () {
-      loading.hidden = true;
-      farmOpening = null;
-    });
-    return farmOpening;
+  function farmPreviewKey() {
+    try {
+      var user = JSON.parse(new URLSearchParams(initData).get("user"));
+      if (user && Number.isSafeInteger(user.id)) return "farm-scene-v1:" + user.id;
+    } catch (e) {}
+    return "";
   }
+  function drawFarmPreview() {
+    var cv = $("scenecv"), t = Date.now(), key = farmPreviewKey(), picture = "";
+    try { if (key) picture = localStorage.getItem(key) || ""; } catch (e) {}
+    cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+    if (/^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(picture)) {
+      cv.style.backgroundImage = 'url("' + picture + '")';
+    } else {
+      drawFarm(cv, 47, [], t / 1000, t, false, {}, 0, false, null);
+    }
+  }
+  function drawOwnFarm() {
+    var cv = $("scenecv"), st = F.state, now = farmNow();
+    cv.style.backgroundImage = "";
+    drawFarm(cv, 47, st.plots, now, Date.now(), st.rain_until > now, st.strains, st.dry_limit, true, st);
+  }
+  function rememberFarmScene() {
+    var key = farmPreviewKey();
+    if (!key) return;
+    try { localStorage.setItem(key, $("scenecv").toDataURL("image/webp", .9)); } catch (e) {}
+  }
+  function farmSyncStatus(message, retry) {
+    $("farm-sync").hidden = !message;
+    $("farm-sync-text").textContent = message;
+    $("farm-sync-retry").hidden = !retry;
+  }
+  function showOwnFarmDetails() {
+    delete $("farm").dataset.preview;
+    renderFarm();
+    drawOwnFarm();
+    farmLoop(); farmAnim();
+    showNotice(); maybeShowBreeding(); slimeRaid();
+  }
+  function openFarm() {
+    if (farmOpening && document.body.dataset.screen === "farm") return;
+    haptic("light");
+    var returning = farmSession && F.state && document.body.dataset.screen !== "farm";
+    if (!farmSession) farmSession = {};
+    show("farm");
+    if (F.state) showOwnFarmDetails();
+    else {
+      $("farm").dataset.preview = "";
+      drawFarmPreview();
+    }
+    if (farmOpening) return;
+    if (returning) return checkFarmSummary();
+
+    var controller = new AbortController(), revision = farmRevision, canApply = !F.pending;
+    farmOpening = controller;
+    farmSyncStatus(F.state ? "" : "Загружаю данные фермы…");
+    return loadFarm(true, false, controller).then(function (st) {
+      if (farmOpening !== controller) return;
+      if (!F.state || (canApply && !F.pending && revision === farmRevision)) setFarm(st);
+      farmSyncStatus("");
+      if (document.body.dataset.screen === "farm") {
+        showOwnFarmDetails();
+        if (!F.pending) rememberFarmScene();
+      }
+    }).catch(function (e) {
+      if (farmOpening === controller) farmSyncStatus("Не удалось обновить ферму. " + e.message + ".", true);
+    }).finally(function () {
+      if (farmOpening === controller) farmOpening = null;
+    });
+  }
+  $("farm-sync-retry").onclick = openFarm;
 
   // нашествие слизней (его промо подземелья, 2026-11-20): разово у каждого. Зашёл на ферму — 30 секунд из-за краёв приползают
   // 100 слизней, мелких, без счётчика (его правка 2026-11-20; рисунок — из подземелья), тап — лопнул. Наказаний нет. Прогнал всех — сервер снимает флаг, больше не повторится
@@ -8973,7 +9040,7 @@
     if (!m || !m.next_seed_page || entry.pageLoading || !visibleOfferEntry(entry)) return;
     entry.pageLoading = true; entry.pageFailed = false;
     renderShopTab();
-    return call("/api/farm/market", { category: "seed", seed_page: m.next_seed_page }).then(marketResponse).then(function (page) {
+    return readGame("/api/farm/market", { category: "seed", seed_page: m.next_seed_page }).then(marketResponse).then(function (page) {
       if (shopOffers.get("seed") !== entry) return;
       var known = new Map(m.offers.map(function (offer) { return [seedOfferKey(offer), offer]; }));
       page.offers.forEach(function (offer) { known.set(seedOfferKey(offer), offer); });
@@ -9005,7 +9072,7 @@
     }
     entry = { until: 0 };
     shopOffers.set(key, entry);
-    entry.pending = call("/api/farm/market", focus ? { strain: focus } : { category: F.shopCat }).then(marketResponse).then(function (m) {
+    entry.pending = readGame("/api/farm/market", focus ? { strain: focus } : { category: F.shopCat }).then(marketResponse).then(function (m) {
       if (shopOffers.get(key) !== entry) return;
       if (focus) {
         m.offers = m.offers.filter(function (offer) { return offer.strain === focus; });
@@ -9032,15 +9099,22 @@
     if (focus) F.shopCat = "seed";
     F.shopTab = tab || F.shopTab; show("farm-shop");
     document.querySelectorAll("#shoptabs button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.st === F.shopTab)); });
-    if (missingStorage(["inv", "barn", "chest"]).length) {
-      $("shopview").replaceChildren(el("div", "farm-note left", "Загружаем товары…"));
-      return openFarmStorage(["inv", "barn", "chest"], function () {
-        if (F.shopTab === "buy") return loadShopOffers();
-        renderShopTab();
-      });
+    if (F.shopTab === "buy") {
+      cancelFarmStorage();
+      return loadShopOffers();
     }
-    if (F.shopTab === "buy") return loadShopOffers();
+    return loadShopStock();
+  }
+  function shopStockParts() { return F.shopCat === "seed" ? ["inv"] : ["barn"]; }
+  function loadShopStock() {
     renderShopTab();
+    var parts = shopStockParts();
+    if (!missingStorage(parts).length) return;
+    return openFarmStorage(parts, renderShopTab, function () {
+      var box = $("shopview");
+      box.replaceChildren(el("div", "farm-note left", "Не удалось загрузить товары."),
+        btn("Повторить", "", loadShopStock));
+    });
   }
   // Разделы: семена · урожай · продукты (мука и еда). Цена урожая и продуктов у игроков — в 1,5 раза выше, чем дать пыль в амбаре.
   F.shopCat = "seed";
@@ -9119,8 +9193,9 @@
     if (F.shopTab === "buy") {
       F.shopFocus = "";
       if (!pauseTrade()) return loadShopOffers();
+      return;
     }
-    renderShopTab();
+    return loadShopStock();
   }
   function renderShopTab() {
     var s = F.state, box = $("shopview"); if (!s) return;
@@ -9228,6 +9303,7 @@
       return;
     }
     // продать
+    if (missingStorage(shopStockParts()).length) { note("Загружаю товары…"); return; }
     var mine = [], acts2 = {};
     if (cat === "seed") {
       s.inv.filter(function (it) { return it.count > 0 && s.strains[it.strain] && (!s.strains[it.strain].base || s.strains[it.strain].odd); }).forEach(function (it) {
@@ -9827,7 +9903,11 @@
     if (pauseTrade()) return;
     show("farm-neighbors"); neighborsTab("list"); feedDot();
     var ul = $("nlist"); ul.innerHTML = "<li class='empty' style='display:block'>Загружаю…</li>";
-    call("/api/farm/neighbors").then(function (r) {
+    var ticket = {};
+    ul._request = ticket;
+    readGame("/api/farm/neighbors").then(function (r) {
+      if (ul._request !== ticket || $("farm-neighbors").hidden) return;
+      if (!Array.isArray(r.neighbors)) throw new Error(r.error || "Нет списка соседей");
       ul.innerHTML = "";
       var gn = $("giftnote"), per = r.gifts_per_day || 5;
       if (gn && r.gifts_left != null) gn.textContent = r.gifts_left > 0 ? "Подарков на сегодня осталось: " + r.gifts_left + " из " + per + ". Один подарок — 5 звёздной пыли соседу, каждому не чаще раза в день."
@@ -9848,11 +9928,20 @@
         li2.appendChild(el("b", "place", m.place + "-е"));
         var at = ul.children[m.place - 1]; if (at) ul.insertBefore(li2, at); else ul.appendChild(li2);
       }
+    }).catch(function () {
+      if (ul._request !== ticket || $("farm-neighbors").hidden) return;
+      var row = el("li", "farm-note", "Не удалось загрузить соседей. ");
+      row.appendChild(btn("Повторить", "ghost", openNeighbors));
+      ul.replaceChildren(row);
     });
   }
+  var visitRequest = null;
   function visit(pub) {
     if (pauseTrade()) return;
-    call("/api/farm/visit", { pub: pub }).then(function (v) {
+    var screen = document.body.dataset.screen, ticket = {};
+    visitRequest = ticket;
+    readGame("/api/farm/visit", { pub: pub }).then(function (v) {
+      if (visitRequest !== ticket || document.body.dataset.screen !== screen) return;
       if (v.error) return toast(v.error);
       syncFarmClock(v.now);
       var now = farmNow();
@@ -9872,6 +9961,8 @@
       gb.onclick = function () { gb.disabled = true; haptic("light"); gb.textContent = "Оставляю…"; call("/api/farm/gift", { pub: pub }).then(function (r) {
         if (r.error) { toast(r.error); gb.textContent = r.error; return; }
         haptic("success"); toast("Подарок оставлен! Сегодня можно ещё " + r.gifts_left); gb.textContent = "Подарок уже оставлен сегодня"; }); };
+    }).catch(function () {
+      if (visitRequest === ticket && document.body.dataset.screen === screen) toast("Не удалось открыть ферму соседа. Попробуй ещё раз.");
     });
   }
 
@@ -10000,7 +10091,7 @@
     drawGameArt(); addEventListener("resize", function () { drawGuessArt(); });
     if (!API) nope("Сервер игр ещё не подключён.");
     else if (!initData) nope("Открой игру из Телеграма — через бота StarGuardian.");
-    else home().catch(function (e) { nope(e.message === "Открой игру из Телеграма" ? "Открой игру из Телеграма — через бота StarGuardian." : "Не получилось связаться с сервером игр."); });
+    else home();
   }
   var gamesPauseUntil = Date.UTC(2026, 10, 28, 0, 1); // Одна минута после суточного сброса D1.
   function gamesPauseMessage() {
