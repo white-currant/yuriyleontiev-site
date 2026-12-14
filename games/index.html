@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612122310";
+    var BUILD = "202612141249";
     function check() {
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
@@ -35,9 +35,9 @@
 </script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="number-format.js?v=1"></script>
-<link rel="stylesheet" href="planets/planets.css?v=2">
+<link rel="stylesheet" href="planets/planets.css?v=3">
 <script src="planets/globes.js"></script>
-<script src="planets/planets.js?v=2"></script>
+<script src="planets/planets.js?v=3"></script>
 <style>
   :root {
     --bg: #120a05;

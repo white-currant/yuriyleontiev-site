@@ -134,7 +134,7 @@
       });
       return entry;
     }
-    function contributorList(builders, budget) {
+    function contributorList(builders, budget, showMayor) {
       const list = element("ol", "orbit-builders");
       for (const builder of builders) {
         const share = builder.total / budget;
@@ -148,7 +148,7 @@
         if (podium || builder.owner) {
           const badges = element("span", "orbit-builder-badges");
           if (podium) badges.append(element("small", "orbit-builder-rank", "№ " + builder.rank));
-          if (builder.owner) badges.append(element("small", "orbit-builder-owner", "Владелец"));
+          if (builder.owner) badges.append(element("small", "orbit-builder-owner", showMayor ? "Мэр" : "Владелец"));
           name.append(badges);
         }
         const amount = element("span", "orbit-builder-amount");
@@ -249,6 +249,25 @@
       list.hidden = rows.length === 0;
       find("orbit-investments-empty").hidden = rows.length > 0;
     }
+    function copperPlateauNotice(info, mayor) {
+      const announcement = element("section", "orbit-construction");
+      announcement.append(
+        element("h3", "", "Начинаем строительство!"),
+        element("p", "", "Спасибо, что вложились в строительство участка «" + info.name +
+          "» на планете " + worlds[info.world] + ". Благодаря вашим вкладам мы начинаем работы.")
+      );
+      if (mayor) {
+        announcement.append(element("p", "orbit-mayor", mayor.name +
+          ", спасибо за вклад! Ты закрепляешься за участком как мэр."));
+      }
+      announcement.append(
+        element("p", "", "Вы сможете владеть отелями, ресурсами, заводами и богатствами на этом участке соразмерно своей доле вклада."),
+        element("p", "", "Мы продолжаем строительство и обязательно сообщим вам о завершении работ."),
+        element("strong", "orbit-pledge", "Ваши вклады никуда не ПРОПАДУТ!"),
+        element("small", "orbit-fine-print", "Продавец участка «Медное плато» не несёт ответственности за внесённые вклады и не гарантирует их сохранность при внештатной ситуации или невозможности закончить стройку.")
+      );
+      return announcement;
+    }
     function render() {
       const panel = find("orbit-deed");
       panel.replaceChildren();
@@ -269,8 +288,9 @@
       panel.hidden = false;
       panel.dataset.id = active;
       const info = land[active];
+      const constructing = plot.id === "zenith" && plot.status === "owned";
       const meta = element("div", "orbit-meta");
-      meta.append(element("span", "", worlds[info.world] + " · " + info.kind), element("span", "orbit-state", plot.owned ? "Твой участок" : titles[plot.status]));
+      meta.append(element("span", "", worlds[info.world] + " · " + info.kind), element("span", "orbit-state", constructing ? "Начинаем стройку" : plot.owned ? "Твой участок" : titles[plot.status]));
       const progress = element("div", "orbit-meter");
       progress.setAttribute("role", "progressbar");
       progress.setAttribute("aria-label", "Собрано на стройку");
@@ -305,10 +325,11 @@
       }
       if (actions.childNodes.length) panel.append(actions);
       panel.append(progress, totals);
+      if (constructing) panel.append(copperPlateauNotice(info, breakdown?.builders.find((builder) => builder.owner)));
       if (entry) {
         const section = element("section", "orbit-contributors");
         section.append(element("h3", "", "Вкладчики"));
-        if (breakdown?.builders.length) section.append(contributorList(breakdown.builders, plot.budget));
+        if (breakdown?.builders.length) section.append(contributorList(breakdown.builders, plot.budget, constructing));
         else if (breakdown) section.append(element("p", "", "Взносов пока нет."));
         else if (entry.error) {
           section.append(element("p", "", entry.error),

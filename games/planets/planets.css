@@ -240,3 +240,10 @@ body[data-screen="planets"]::after {
 .orbit-profile-key { flex:none; }
 .orbit-profile-land b { display:block; font-size:13px; }
 .orbit-profile-land small { display:block; font-size:11px; color:#d1c3dd; }
+
+.orbit-construction { margin-top:16px; padding:13px; border:1px solid #a47755; border-radius:7px; background:#fff0d2; }
+.orbit-construction h3 { margin:0 0 8px; font:700 20px/1.12 Georgia,serif; color:#633b27; }
+.orbit-construction p { line-height:1.45; }
+.orbit-construction .orbit-mayor { font-weight:700; }
+.orbit-pledge { display:block; margin:0 0 8px; color:#633b27; font-size:14px; }
+.orbit-fine-print { display:block; color:#624c43; font-size:11px; line-height:1.4; }
