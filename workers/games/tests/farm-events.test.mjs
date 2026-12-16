@@ -387,3 +387,60 @@ test("2047 — от 7 выпадают тройки, от 63 ещё и семё�
   assert.equal(game.cells[0],2);
   assert.equal(game.cells[4],2);
 });
+
+test("Подземелье — все размеры доступны без еды, обычные блюда и остатки целы", async t => {
+  const {db} = makeFarm(t);
+  const state = await farm.dgState(player);
+  assert.deepEqual(state.need,{s:0,m:0,l:0});
+  assert.ok((await farm.dgStart(player,"unknown")).error);
+  for (const size of ["s","m","l"]) {
+    const r = await farm.dgStart(player,size);
+    assert.equal(r.ate,0);
+    assert.equal(r.secret,false);
+    assert.equal(r.chest_loot.length,{s:1,m:2,l:4}[size]);
+    assert.ok((await farm.dgFinish(player,r.run,0,false,true)).ok);
+  }
+  db.exec("INSERT INTO d_pack VALUES (101,0,'p:ration'),(101,1,'p:bread'),(101,2,'p:tea'); INSERT INTO d_bite VALUES (101,1,1)");
+  const before=(await farm.dgState(player)).pack;
+  for (const size of ["s","m","l"]) {
+    const r=await farm.dgStart(player,size);
+    assert.equal(r.ate,0);
+    assert.deepEqual((await farm.dgState(player)).pack,before);
+  }
+});
+
+test("Странная похлёбка открывает тайную комнату только в большом, продолжение не тратит вторую", async t => {
+  const {db}=makeFarm(t);
+  db.exec("INSERT INTO d_pack VALUES (101,1,'p:brew'),(101,2,'p:brew'),(101,3,'p:bread')");
+  for (const size of ["s","m"]) assert.match((await farm.dgStart(player,size)).error,/похлёбкой/);
+  const r=await farm.dgStart(player,"l");
+  assert.equal(r.secret,true);
+  assert.equal(r.ate,0);
+  for(let i=0;i<2;i++) {
+    const d=await farm.dgState(player);
+    assert.equal(d.secret,true);
+    assert.equal(d.run,r.run);
+    assert.deepEqual(d.pack.map(p=>p.item),["p:brew","p:bread"]);
+  }
+});
+
+test("В ноль здоровья нужен чай, лечение расходует по одной порции из амбара",async t=>{
+  const {db}=makeFarm(t);
+  db.exec("INSERT INTO d_hero(user,hp) VALUES(101,0); INSERT INTO f_barn(user,strain,count) VALUES(101,'p:tea',1),(101,'p:honeytea',1)");
+  assert.match((await farm.dgStart(player,"s")).error,/чаю/);
+  assert.equal((await farm.dgDrink(player,"p:tea")).hp,30);
+  assert.equal((await farm.dgDrink(player,"p:honeytea")).hp,80);
+  assert.equal(db.prepare("SELECT sum(count) AS n FROM f_barn WHERE user=101").get().n,0);
+  assert.ok((await farm.dgStart(player,"s")).run);
+});
+
+test("Мифическое блюдо тратится только при возрождении",async t=>{
+  const {db}=makeFarm(t);
+  db.exec("INSERT INTO d_pack VALUES (101,1,'p:bread@g:sun:1:m')");
+  for (const revived of [false,true]) {
+    const r=await farm.dgStart(player,"s");
+    assert.equal(r.revive,1);
+    await farm.dgFinish(player,r.run,0,false,false,revived);
+    assert.equal((await farm.dgState(player)).pack.length,revived?0:1);
+  }
+});

@@ -426,7 +426,7 @@
       });
     });
   }
-  // поход на сервере (2026-11-19): вход оплачен едой в убежище, итог — один запрос при выходе. Погиб — кости 0; вышел сам или зачистил — кости твои.
+  // поход на сервере (2026-11-19): итог — один запрос при выходе. Погиб — кости 0; вышел сам или зачистил — кости твои.
   // Без сервера (страница открыта сама по себе) — как раньше, пробный бой.
   var RUN = (location.search.match(/run=([0-9a-f]+)/) || [])[1] || "", dgCall = (function () { try { return parent !== window && parent.dgCall; } catch (e) { return null; } })(), sent = null, CHEST_CLAIMED = [], CHEST_LOOT = {}, CHEST_SAVE = {}, PAGE_FOUND = 0;
   function setChestLoot(list) { CHEST_LOOT = {}; (list || []).forEach(function (x) { CHEST_LOOT[Number(x.slot)] = x; }); }
@@ -458,7 +458,7 @@
   }
   function finish(title, sub) { done = true; report(hero.st === "dead" ? 0 : bones).catch(function () {}); hubPrefetch();   // убежище — в кэш, пока читает итог
     document.getElementById("overt").textContent = title; document.getElementById("overs").textContent = sub; setTimeout(function () { document.getElementById("over").classList.add("on"); }, 700); }
-  if (RUN) document.getElementById("again").hidden = true;                    // новый поход — снова через убежище: он стоит еды
+  if (RUN) document.getElementById("again").hidden = true;                    // новый поход — снова через убежище: там выбирают размер
   // пока грузятся картинки — не чёрный экран, а «Спускаемся…» (2026-11-20)
   var ldA = document.getElementById("again").hidden, ldH = document.getElementById("home").hidden;
   document.getElementById("overt").textContent = "Спускаемся…"; document.getElementById("overs").textContent = "";
@@ -1461,8 +1461,7 @@
   }
 
   var last = 0, paused = false; function loop(ts) { requestAnimationFrame(loop); var dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; if (!paused && !rev && !spell) update(dt); draw(ts); }   // пауза — пока спрашиваем «выйти?»
-  // оплата едой — здесь, когда страница боя уже открылась (его жалоба 2026-11-19: GitHub отдавал 404 вместо боя, а еду убежище уже списало).
-  // В адресе pay=1 — новый поход: просим сервер начать (он съедает еду) и меняем адрес на run=…, чтобы перезагрузка не платила второй раз
+  // pay=1 — старое имя признака нового похода. При продолжении используем run без повторного старта.
   function start() {
     if (/pay=1/.test(location.search) && dgCall && !RUN) {
       var ov = document.getElementById("over"); document.getElementById("overt").textContent = "Спускаемся…"; document.getElementById("overs").textContent = "";
@@ -1472,7 +1471,7 @@
         RUN = r.run; SECRET = !!r.secret; REVIVE = Number(r.revive) || 0; setChestLoot(r.chest_loot); CHEST_CLAIMED = []; CHEST_SAVE = {};
         try { history.replaceState(null, "", "iso.html?size=" + r.size + "&run=" + r.run + (r.secret ? "&secret=1" : "") + (REVIVE ? "&rv=" + REVIVE : "") + "&v=" + Date.now()); } catch (e) {}
         (SECRET ? srLoad : function (f) { f(); })(function () { document.getElementById("home").hidden = false; reset(); if (SRJ) srJump(); requestAnimationFrame(loop); });
-      }).catch(function () { document.getElementById("overt").textContent = "Нет связи с сервером — еда не потрачена"; document.getElementById("home").hidden = false; });
+      }).catch(function () { document.getElementById("overt").textContent = "Нет связи с сервером. Проверь поход в убежище."; document.getElementById("home").hidden = false; });
       return;
     }
     // пробный бой без сервера — только у себя на компьютере (утечка 2026-11-20: по прямой ссылке подземелье открывалось до релиза)

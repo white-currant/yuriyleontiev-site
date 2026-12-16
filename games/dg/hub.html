@@ -50,7 +50,7 @@
     opacity: 0; transition: opacity .2s; pointer-events: none; }
   #say.on { opacity: 1; }
   #say { z-index: 5; }
-  /* выбор подземелья (его решение 2026-11-19): размер и плата едой — «сытость» = очки блюда */
+  /* выбор размера подземелья */
   #pick { position: absolute; inset: 0; display: none; place-items: center; background: rgba(6, 5, 9, .55); }
   #pick.on { display: grid; }
   #pick > div { width: 74%; padding: calc(var(--u) * 5); display: grid; gap: calc(var(--u) * 3); text-align: center; }
@@ -62,7 +62,6 @@
   #pick button:active { filter: brightness(1.25); }
   #pick button:disabled { opacity: .45; }
   #pick button[hidden] { display: none; }                                   /* «Продолжить поход» без похода не показывать: display: grid выше перебивал hidden (2026-11-19) */
-  #pick .need { display: none; }                                            /* пояснение под «Куда спускаемся?» убрано (его правка 2026-11-19) */
   /* окна убежища (2026-11-19): рюкзак, рынок, котёл — снизу, над кнопками */
   #sheet { position: absolute; z-index: 6; left: 0; right: 0; top: 0; bottom: calc(var(--u) * 32 + env(safe-area-inset-bottom)); display: none; align-items: flex-end; justify-content: center; background: rgba(6, 5, 9, .6); }
   #sheet.on { display: flex; }
@@ -112,12 +111,6 @@
   .ware .sat { position: absolute; left: calc(var(--u) * 1.5); top: calc(var(--u) * 1); font-size: calc(var(--u) * 4.6); font-weight: 800; color: #ffcf7a; text-shadow: 0 calc(var(--u) * .5) 0 #000; }
   .ware .q { position: absolute; right: calc(var(--u) * 1.5); top: calc(var(--u) * 1); font-size: calc(var(--u) * 4.4); font-weight: 800; text-shadow: 0 calc(var(--u) * .5) 0 #000; }
   .ware .q.sale { color: #8fe3a8; }
-  .meter { display: flex; gap: calc(var(--u) * 1); margin: calc(var(--u) * 2) 0 calc(var(--u) * 1); }
-  .meter span { flex: 1; height: calc(var(--u) * 3); background: #15161c; }
-  .meter em { flex: none; font-style: normal; font-size: calc(var(--u) * 3.6); font-weight: 800; color: #ffcf7a; line-height: calc(var(--u) * 3); margin-left: calc(var(--u) * 1); }
-  .meter span.f { background: linear-gradient(#ffcf7a 0 50%, #d08a2a 50%); }
-  .marks { display: flex; justify-content: space-between; font-size: calc(var(--u) * 4.2); font-weight: 700; opacity: .8; }
-  .marks .ok { color: #8fe3a8; opacity: 1; }
   /* продажа удобрения — как в лавке фермы (2026-11-20): счётчик − N + «все» и цена − ✦ N + «как на рынке» в цветах убежища */
   .winfo { margin-top: calc(var(--u) * 3); }
   .winfo .sh-s { margin-top: calc(var(--u) * 2); }
@@ -210,12 +203,10 @@
   </div>
   <div id="say" class="pan"></div>
   <div id="pick"><div class="pan"><p>Куда спускаемся?</p>
-    <div class="need" id="pickneed"></div>
     <button class="pan" type="button" id="resume" hidden>Продолжить поход<small id="resumes"></small></button>
-    <button class="pan" type="button" data-size="s">Малое<small>3–4 зала · сытость 1</small></button>
-    <button class="pan" type="button" data-size="m">Среднее<small>6–8 залов · сытость 2</small></button>
-    <button class="pan" type="button" data-size="l">Большое<small>10–12 залов · сытость 4</small></button>
-    <button class="pan" type="button" id="srtest" hidden>Странная комната<small>проба · сразу к её двери</small></button>
+    <button class="pan" type="button" data-size="s">Малое<small>3–4 зала</small></button>
+    <button class="pan" type="button" data-size="m">Среднее<small>6–8 залов</small></button>
+    <button class="pan" type="button" data-size="l">Большое<small>10–12 залов</small></button>
   </div></div>
   <div id="sheet"><div class="pan" id="sheetbox"></div></div>
 </div>
@@ -630,7 +621,7 @@
   $("hpbar").addEventListener("click", function (e) { e.stopPropagation(); if (open === hpView) return hide(); show(hpView); });
   function closedPage() { document.documentElement.innerHTML = "<body style='margin:0;background:#0b0710;color:#cfc4e0;font:600 15px/1.4 -apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center'><div>Подземелье пока закрыто.<br><a href='../index.html' style='color:#ffcf7a'>В гильдию</a></div></body>"; }
   if (!dgCall && !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) { closedPage(); return; }   // по прямой ссылке, без игры — не пускаем (утечка 2026-11-20)
-  function load() { if (!dgCall) return Promise.resolve(); return dgCall("/api/dg").then(function (r) { if (r.error) { if (r.error === "Подземелье пока закрыто") return closedPage(); tell(r.error); return; } if (pend > 0) return; D = r; D.t0 = Date.now() / 1000 - r.now; fresh = true; try { parent.__dgD = D; } catch (e) {} hud(); if (open) open(); if (pick.classList.contains("on")) pickView(); }).catch(function (e) { tell(e.message); if (!fresh) $("pickneed").textContent = "Нет связи — закрой и открой ещё раз"; }); }
+  function load() { if (!dgCall) return Promise.resolve(); return dgCall("/api/dg").then(function (r) { if (r.error) { if (r.error === "Подземелье пока закрыто") return closedPage(); tell(r.error); return; } if (pend > 0) return; D = r; D.t0 = Date.now() / 1000 - r.now; fresh = true; try { parent.__dgD = D; } catch (e) {} hud(); if (open) open(); if (pick.classList.contains("on")) pickView(); }).catch(function (e) { tell(fresh ? e.message : "Нет связи — закрой и открой ещё раз"); }); }
   // прошлое состояние убежища — из памяти главного окна: окна открываются сразу, а сервер обновляет их в фоне (его жалоба 2026-11-19)
   try { if (dgCall && parent.__dgD) { D = parent.__dgD; } if (dgCall && parent.__dgM) M = parent.__dgM; } catch (e) {}
   // запросы убежища — строго по очереди: быстрые нажатия не обгоняют друг друга на сервере
@@ -667,7 +658,7 @@
     spread.appendChild(prev); spread.appendChild(next); box.appendChild(spread); box.appendChild(el("div", "cipher-progress", "Найдено " + pages.length + " из " + CIPHER_ALPHA.length)); }
   $("cipherbook").addEventListener("click", function (e) { e.stopPropagation(); if (open === cipherView) return hide(); show(cipherView); });
 
-  // рюкзак: сверху ячейки с едой на спуск и сытость, ниже — еда из амбара
+  // рюкзак и еда из амбара
   function packView() {
     head("Рюкзак"); if (!D) return noServer();
     var g = el("div", "grid");
@@ -682,18 +673,10 @@
       } : null));
     })(i);
     box.appendChild(g);
-    // шкала — до большого подземелья (4 деления); лишняя еда не теряется, она лежит в рюкзаке до следующих спусков — справа «запас +N»
-    var need = D.need, m = el("div", "meter");
-    for (var k = 0; k < need.l; k++) m.appendChild(el("span", k < D.sat ? "f" : ""));
-    if (D.sat > need.l) m.appendChild(el("em", "", "+" + (D.sat - need.l)));
-    box.appendChild(m);
-    var mk = el("div", "marks");
-    [["s", "малое"], ["m", "среднее"], ["l", "большое"]].forEach(function (z) { mk.appendChild(el("span", D.sat >= need[z[0]] ? "ok" : "", z[1] + " " + need[z[0]] + (D.sat >= need[z[0]] ? " ✓" : ""))); });
-    box.appendChild(mk);
+    box.appendChild(el("div", "sh-t", "Спуск бесплатный. Обычная еда остаётся в рюкзаке. Чай для лечения бери из амбара в окне здоровья."));
     var nm = D.pack.filter(function (p) { var pr = D.products && D.products[p.item]; return pr && pr.myth && rec(p.item) !== "brew"; }).length;   // мифические блюда — возрождение (похлёбка, даже мифическая, — похлёбка)
-    if (nm) box.appendChild(el("div", "sh-t", "Мифическое блюдо ✦ — не еда на спуск, а возрождение: погибнешь — герой один раз поднимется с полным здоровьем. Тратится, только если герой поднялся; иначе остаётся в рюкзаке."));
-    if (D.pack.some(function (p) { return rec(p.item) === "brew"; })) box.appendChild(el("div", "sh-t", "Странная похлёбка в рюкзаке: в большом подземелье за странной дверью ждёт тайная комната. Похлёбка съедается при спуске в большое подземелье. В малое и среднее она не берётся."));
-    box.appendChild(el("div", "sh-t", "Сытость в рюкзаке: " + D.sat + ". Число в углу ячейки — сытость блюда. На спуск съедается ровно столько, сколько нужно: сначала надкусанное, потом целое. Остаток блюда лежит в рюкзаке до следующих спусков (в углу «3/4»), в амбар его не вернуть."));
+    if (nm) box.appendChild(el("div", "sh-t", "Мифическое блюдо ✦ возвращает героя к жизни с полным здоровьем один раз за поход. Расходуется только при возрождении."));
+    if (D.pack.some(function (p) { return rec(p.item) === "brew"; })) box.appendChild(el("div", "sh-t", "Со Странной похлёбкой можно войти только в большое подземелье. При спуске одна порция откроет тайную комнату."));
     if (false && D.cards && D.cards.length) {                                       // карты в рюкзаке не показываем — они в «Коллекции» гильдии (его правка 2026-11-20)                                                // карты тайной комнаты (редкие и легендарные) — пока под туманом
       box.appendChild(el("div", "sh-s", "Карты"));
       var gc = el("div", "grid");
@@ -835,20 +818,21 @@
     clearInterval(tick); tick = setInterval(function () { if (open === brewView) upd(); else clearInterval(tick); }, 1000);   // раз в секунду — только таймер и полоска, течение в трубе не дёргается
   }
 
-  // спуск: размер и плата едой из рюкзака
-  function pickView() {                                // Странная похлёбка — только в большое (его решение 2026-11-19): в малом и среднем её сытость не считается
-    var sat = D ? D.sat : 0, brew = D ? D.pack.filter(function (p) { return rec(p.item) === "brew"; }).reduce(function (a, p) { return a + p.sat; }, 0) : 0;
-    $("pickneed").textContent = D ? "В рюкзаке сытость " + sat + (brew ? " — со Странной похлёбкой только в большое" : "") : "Пробный спуск — без фермы еда не нужна";
-    var rs = $("resume"), live = !!(D && D.run && (fresh || !dgCall)); rs.hidden = !live; rs.disabled = false;   // «продолжить» — только по свежему ответу сервера: вышел — похода нет (2026-11-20)
-    $("srtest").hidden = !(D && D.free); $("srtest").disabled = !!(D && dgCall && !fresh);   // проба хозяина (2026-11-20): сразу в странную комнату
-    if (live) $("pickneed").textContent = "Есть начатый поход. Новый спуск — снова за еду, начатый пропадёт";
-    var wait = !!D && !!dgCall && !fresh; if (wait) $("pickneed").textContent = "Проверяю рюкзак…";   // 2026-11-19: из памяти пустило в поход без еды
-    if (live) $("resumes").textContent = { s: "малое", m: "среднее", l: "большое" }[D.size] + " · уже оплачен" + (D.secret ? " · тайная комната" : "");
-    pick.querySelectorAll("button[data-size]").forEach(function (b) { var z = b.dataset.size; b.disabled = wait || (!!brew && z !== "l") || (!!D && !D.free && (z === "l" ? sat : sat - brew) < D.need[z]);   // похлёбка в рюкзаке — открыто только большое (его правка 2026-11-20)   // проба хозяина (D.free) — без еды
-      var sm = b.querySelector("small"); if (!sm.dataset.t) sm.dataset.t = sm.textContent; sm.textContent = sm.dataset.t + (z === "l" && brew ? " · тайная комната" : ""); });
+  function pickView() {
+    var brew = D && D.pack.some(function (p) { return rec(p.item) === "brew"; });
+    var live = !!(D && D.run && (fresh || !dgCall)), wait = !!D && !!dgCall && !fresh;
+    $("resume").hidden = !live; $("resume").disabled = false;
+    if (live) $("resumes").textContent = { s: "малое", m: "среднее", l: "большое" }[D.size] + (D.secret ? " · тайная комната" : "");
+    pick.querySelectorAll("button[data-size]").forEach(function (b) {
+      var large = b.dataset.size === "l";
+      b.disabled = wait || (!!D && D.hp <= 0) || (!!brew && !large);
+      var sm = b.querySelector("small");
+      if (!sm.dataset.t) sm.dataset.t = sm.textContent;
+      sm.textContent = sm.dataset.t + (large && brew ? " · тайная комната" : "");
+    });
   }
   // переход в бой — только если страница боя отвечает (2026-11-19: GitHub, где лежит сайт, сбоил — вместо боя открывалась его ошибка 404,
-  // а поход уже был оплачен). Не ответила — ещё две попытки, потом остаёмся в убежище; начатый поход можно продолжить
+  // а поход уже начался). Не ответила — ещё две попытки, потом остаёмся в убежище; начатый поход можно продолжить
   function goBattle(url) {
     var tries = 0;
     (function attempt() {
@@ -861,14 +845,13 @@
   addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
   pick.firstElementChild.appendChild(shx(function () { pick.classList.remove("on"); }));   // крестик выбора подземелья — свой обработчик, мимо кнопок спуска
   pick.addEventListener("click", function (e) { e.stopPropagation(); var b = e.target.closest("button"); if (!b || b.classList.contains("shx")) { pick.classList.remove("on"); return; }
-    if (b.id === "srtest") { pick.querySelectorAll("button").forEach(function (x) { x.disabled = true; }); goBattle("iso.html?size=l&pay=1&sr=1&v=" + Date.now()); return; }
-    if (b.id === "resume") { b.disabled = true; goBattle("iso.html?size=" + D.size + "&run=" + D.run + (D.secret ? "&secret=1" : "") + (D.revive ? "&rv=" + D.revive : "") + "&v=" + Date.now()); return; }   // уже оплачен — без новой еды
+    if (b.id === "resume") { b.disabled = true; goBattle("iso.html?size=" + D.size + "&run=" + D.run + (D.secret ? "&secret=1" : "") + (D.revive ? "&rv=" + D.revive : "") + "&v=" + Date.now()); return; }
     if (!dgCall) { location.href = "iso.html?size=" + b.dataset.size + "&v=" + Date.now(); return; }
     pick.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
-    goBattle("iso.html?size=" + b.dataset.size + "&pay=1&v=" + Date.now());   // еду спишет страница боя, когда откроется (2026-11-19)
+    goBattle("iso.html?size=" + b.dataset.size + "&pay=1&v=" + Date.now());
   });
   document.querySelectorAll(".act").forEach(function (bn) { bn.addEventListener("click", function (e) { e.stopPropagation();
-    if (bn.classList.contains("go")) { if (D && D.run) { hide(); pickView(); pick.classList.add("on"); return; } if (D && D.hp <= 0) return show(hpView), tell("Герою нужно подлечиться"); if (D && !D.sat && !D.free) return show(packView), tell("Положи еду в рюкзак"); hide(); pickView(); pick.classList.add("on"); return; }
+    if (bn.classList.contains("go")) { if (D && D.run) { hide(); pickView(); pick.classList.add("on"); return; } if (D && D.hp <= 0) return show(hpView), tell("Герою нужно подлечиться"); hide(); pickView(); pick.classList.add("on"); return; }
     var fn = bn.dataset.sheet === "pack" ? packView : marketView; if (open === fn) return hide(); if (fn === marketView) mRefresh(); show(fn); }); });   // второе нажатие закрывает
   if (D) hud(); bookVis(); load(); mRefresh();                                  // из памяти — сразу, свежее с сервера — следом; рынок — заранее
   document.getElementById("gear").addEventListener("click", function (e) { e.stopPropagation(); tell("Настройки — будут позже"); });

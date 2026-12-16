@@ -3092,11 +3092,9 @@ export async function noticeSeen(u: any, id: string) {
 
 // ---------- Подземелье (его решения 2026-11-19) ----------
 // Кости — у героя (d_hero), рюкзак — 6 ячеек по одному блюду (d_pack), котёл — очередь удобрений (d_brew).
-// Вход стоит «сытость» = очки блюда (хлеб 1 … Странная похлёбка 5): малое 1, среднее 2, большое 4. Бой считается в игре,
-// сервер запоминает итог при выходе (два запроса на поход). Удобрение — товар амбара «p:fert», 40 костей, 20 минут штука.
-// Пока подземелье открыто только хозяину — и все запросы тоже.
+// Спуск бесплатный. Странная похлёбка открывает тайную комнату в большом подземелье.
 PRODUCTS["p:fert"] = { name: "Удобрение", dust: 30 };   // было 20; поднял по его решению 2026-11-20 — чтобы походы окупались (на рынке ×1,5 = 45)
-export const DG_NEED: Record<string, number> = { s: 1, m: 2, l: 4 };
+export const DG_NEED: Record<string, number> = { s: 0, m: 0, l: 0 };
 const DG_MAXB: Record<string, number> = { s: 150, m: 400, l: 700 };    // больше костей с уровня не набрать (замер 150 уровней: не больше 88 / 258 / 400)
 const DG_CHESTS: Record<string, number> = { s: 1, m: 2, l: 4 };
 const CIPHER_ALPHA = Array.from("абвгдеёжзийклмнопрстуфхцчшщъыьэюя");
@@ -3105,11 +3103,9 @@ export const FERT_BONES = 70, FERT_SEC = 10 * 60,   // было 40 костей 
   DG_SLOTS = 6, BREW_MAX = 20;
 // здоровье героя в убежище (его решение 2026-11-19): гибель в походе отнимает 20, лечат чаи из амбара; при нуле в поход нельзя
 export const HP_MAX = 100, HP_DEATH = 20, HP_TEA: Record<string, number> = { tea: 30, honeytea: 50 };
-// сухпайки (его подарок 2026-11-20): 4 пайка по 1 сытости в первой ячейке рюкзака у всех; едятся по одному, в амбар не возвращаются
+// Сохраняем прежние сухпайки и остатки блюд в рюкзаках.
 PRODUCTS["p:ration"] = { name: "Сухпайки", dust: 5 };
-// сытость — свой параметр, не очки за готовку (его решение 2026-11-20): вдвое больше прежней, вход в подземелья прежний (1/2/4) —
-// одним блюдом спускаются вдвое чаще; удобрение — вдвое больше костей (80) и вдвое быстрее (10 мин), так что пыли и удобрений на ту же еду
-// выходит столько же. Странная похлёбка — 4 (хватает ровно на большое) и съедается вся. Сухпайки — 4 пайка по 2 = 8
+// Сытость остаётся свойством блюд и используется для отбора еды на рынке.
 export const DG_SAT: Record<string, number> = { bread: 2, omelet: 8, soup: 2, bun: 4, pie: 8, tea: 4, stew: 6, pumpkin: 6, jam: 6, brew: 4,
   honeycake: 4, honeytea: 4, honeypie: 6, honeycandy: 8, honeypumpkin: 6 };
 export const RATION_SAT = 8;
@@ -3170,7 +3166,7 @@ export async function dgState(u: any, got = 0) {
   const chest_loot = h.run ? await chestPreviews(u.id, h.run) : [];
   const secret = !!h.run && (await q("SELECT 1 FROM d_secret WHERE user = ? AND run = ?", [u.id, h.run])).length > 0;   // начатый поход — можно продолжить (страница не загрузилась, связь пропала)
   const [ar] = h.run ? await q("SELECT armor FROM d_armor WHERE user = ? AND run = ?", [u.id, h.run]) : [];
-  return { free: DG_FREE, revive: ar ? Number(ar[0]) : 0, secret, cards, pages, chests, hp: h.hp, hp_max: HP_MAX, hp_death: HP_DEATH, bones: h.bones, run: h.run, size: h.size, dust: Number(d?.[0] || 0), barn: hasBarn, fert: (barn.find((b) => b.item === "p:fert") || { count: 0 }).count,
+  return { revive: ar ? Number(ar[0]) : 0, secret, cards, pages, chests, hp: h.hp, hp_max: HP_MAX, hp_death: HP_DEATH, bones: h.bones, run: h.run, size: h.size, dust: Number(d?.[0] || 0), barn: hasBarn, fert: (barn.find((b) => b.item === "p:fert") || { count: 0 }).count,
            fert_stall: Number(fs?.[0] || 0), fert_price: sellerPrice(stallPrice(PRODUCTS["p:fert"].dust), own), fert_base: stallPrice(PRODUCTS["p:fert"].dust), fert_dust: PRODUCTS["p:fert"].dust, price_range: [PRICE_LO, PRICE_HI], satmap,
            pack, slots: DG_SLOTS, food, sat: pack.reduce((a, p) => a + p.sat, 0), need: DG_NEED, products: pr.products, chest_loot,
            brew: { n: br.n, started: br.started, per: FERT_SEC, bones: FERT_BONES, max: BREW_MAX }, got: got + br.got, now: now() };
@@ -3178,7 +3174,7 @@ export async function dgState(u: any, got = 0) {
 export async function dgPack(u: any, item: string, slot: number) {        // item — из амбара в свободную ячейку; slot ≥ 0 — из ячейки обратно в амбар
   if (!(await dgOwner(u))) return { error: "Подземелье пока закрыто" };
   if (slot >= 0) {
-    if ((await q("SELECT 1 FROM d_bite WHERE user = ? AND slot = ?", [u.id, slot])).length) return { error: "Надкусанное блюдо в амбар не вернуть — доешь его в походах" };
+    if ((await q("SELECT 1 FROM d_bite WHERE user = ? AND slot = ?", [u.id, slot])).length) return { error: "Надкусанное блюдо в амбар не вернуть" };
     if ((await q("SELECT 1 FROM d_pack WHERE user = ? AND slot = ? AND item = 'p:ration'", [u.id, slot])).length) return { error: "Сухпайки — только в рюкзаке, в амбар их не убрать" };
     const h = await dgHero(u.id);
     if (h.run && (await q("SELECT 1 FROM d_myth WHERE user = ? AND run = ? AND slot = ?", [u.id, h.run, slot])).length) return { error: "Мифическое блюдо сейчас в походе" };
@@ -3199,36 +3195,17 @@ export async function dgPack(u: any, item: string, slot: number) {        // ite
   }
   return dgState(u);
 }
-// проба для хозяина (его просьбы 2026-11-20): спуск бесплатный — еда из рюкзака не тратится, а в большом подземелье странная дверь есть
-// всегда, даже без Странной похлёбки (похлёбка тоже не съедается). Подземелье пока видит только он — перед открытием всем выключить
-export const DG_FREE = false;                                               // проба выключена (его решение 2026-11-20, подготовка к релизу)
-export async function dgStart(u: any, size: string) {                      // вход: съесть из рюкзака сытость с наименьшим перебором
+export async function dgStart(u: any, size: string) {
   if (!(await dgOwner(u))) return { error: "Подземелье пока закрыто" };
-  const need = DG_NEED[size]; if (!need) return { error: "Нет такого подземелья" };
+  if (!Object.hasOwn(DG_NEED, size)) return { error: "Нет такого подземелья" };
   if ((await dgHero(u.id)).hp <= 0) return { error: "Герою нужно подлечиться — выпей чаю" };
   const pack = await packOf(u.id);
-  // Странная похлёбка (его решение 2026-11-19): открывает странную дверь в тайную комнату — и только в большом подземелье; там съедается всегда,
-  // её сытость тоже идёт в счёт. В малое и среднее похлёбка не берётся: остаётся в рюкзаке, платит другая еда
-  if (size !== "l" && pack.some((p) => p.brew)) return { error: "Со Странной похлёбкой в рюкзаке — только в большое подземелье" };   // его правка 2026-11-20
-  // оплата (его решение 2026-11-20): еда съедается по очереди — сначала надкусанная, потом целая (от меньшей сытости), последнее блюдо
-  // может быть съедено частично — остаток лежит в рюкзаке. Странная похлёбка (только в большом) съедается вся. Мифическое — не платит
-  const bi = size === "l" ? pack.findIndex((p) => p.brew) : -1;
-  const eat: number[] = [], bites: [number, number][] = []; let paid = 0;
-  if (bi >= 0) { eat.push(pack[bi].slot); paid += pack[bi].sat; }
-  const order = pack.filter((p) => !p.brew && !p.myth && p.sat > 0).sort((a, b) => (b.bite ? 1 : 0) - (a.bite ? 1 : 0) || a.sat - b.sat || a.slot - b.slot);
-  for (const p of order) { if (paid >= need) break; const take = Math.min(p.sat, need - paid); paid += take;
-    if (take >= p.sat) eat.push(p.slot); else bites.push([p.slot, p.sat - take]); }
-  if (DG_FREE) { eat.length = 0; bites.length = 0; paid = need; }            // проба: ничего не съедается
-  const secret = bi >= 0 || (DG_FREE && size === "l");                       // проба: в большом — странная дверь всегда
-  if (paid < need) return { error: "Мало еды в рюкзаке: нужно сытости " + need + (pack.some((p) => p.brew) && bi < 0 ? " (Странная похлёбка — только для большого подземелья)" : "") };
+  const brew = pack.find(p => p.brew);
+  if (brew && size !== "l") return { error: "Со Странной похлёбкой в рюкзаке — только в большое подземелье" };
   // возрождение (его решение 2026-11-20): мифическое блюдо в рюкзаке — одно возрождение на поход; тратится, только если герой поднялся
   const mi = pack.find((p) => p.myth), revive = mi ? 1 : 0;
   const run = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  await dgHero(u.id);
-  await DB.batch([
-    ...eat.map((s) => DB.prepare("DELETE FROM d_pack WHERE user = ? AND slot = ?").bind(u.id, s)),
-    ...eat.map((s) => DB.prepare("DELETE FROM d_bite WHERE user = ? AND slot = ?").bind(u.id, s)),
-    ...bites.map(([s, l]) => DB.prepare("INSERT INTO d_bite (user, slot, left) VALUES (?, ?, ?) ON CONFLICT(user, slot) DO UPDATE SET left = excluded.left").bind(u.id, s, l)),
+  const started = await DB.batch([
     DB.prepare("DELETE FROM d_myth WHERE user = ?").bind(u.id),
     ...(mi ? [DB.prepare("INSERT INTO d_myth (user, run, slot, item) VALUES (?, ?, ?, ?)").bind(u.id, run, mi.slot, mi.item)] : []),
     DB.prepare("UPDATE d_hero SET run = ?, size = ?, started = ? WHERE user = ?").bind(run, size, now(), u.id),
@@ -3236,10 +3213,15 @@ export async function dgStart(u: any, size: string) {                      // в
     DB.prepare("DELETE FROM d_altar WHERE user = ?").bind(u.id),            // находка брошенного похода пропала
     DB.prepare("DELETE FROM d_chest WHERE user = ?").bind(u.id),            // находки брошенного похода пропали
     DB.prepare("INSERT INTO d_armor (user, run, armor) VALUES (?, ?, ?) ON CONFLICT(user) DO UPDATE SET run = excluded.run, armor = excluded.armor").bind(u.id, run, revive),
-    ...(secret ? [DB.prepare("INSERT INTO d_secret (user, run) VALUES (?, ?)").bind(u.id, run)] : []),
+    // Дверь появляется только при фактическом расходе одной порции в этой же транзакции.
+    ...(brew ? [
+      DB.prepare("DELETE FROM d_pack WHERE user = ? AND slot = ? AND item = ?").bind(u.id, brew.slot, brew.item),
+      DB.prepare("INSERT INTO d_secret (user, run) SELECT ?, ? WHERE changes() = 1 RETURNING run").bind(u.id, run),
+    ] : []),
   ]);
+  const secret = !!brew && !!started[started.length - 1].results?.length;
   await prepareChests(u.id, run, size);
-  return { run, size, ate: paid, secret, revive, chest_loot: await chestPreviews(u.id, run) };
+  return { run, size, ate: 0, secret, revive, chest_loot: await chestPreviews(u.id, run) };
 }
 // странная комната (его решения 2026-11-19): поход со Странной похлёбкой — за дверью с глазом красный зал, в центре алтарь, обвитый щупальцем.
 // Удар по алтарю — одна находка за поход, бросок на сервере: карта — чаще всего (иначе семя не будет редкостью), и карты бывают
