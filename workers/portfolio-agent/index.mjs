@@ -1,7 +1,7 @@
-import commission from '../../commission/index.html';
+import homepage from '../../index.html';
 import { createPilot } from './pilot.mjs';
 
-const serve = createPilot(commission);
+const serve = createPilot(homepage);
 
 export default {
   fetch(request, env, context) {

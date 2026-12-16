@@ -1,6 +1,6 @@
 # Пилот выдачи портфолио для агентов
 
-Worker подключается через маршрут `https://yuriyleontiev.music/`. Для обычного запроса он передаёт ответ GitHub Pages. Для подтверждённых `OAI-SearchBot`, `ChatGPT-User` и `PerplexityBot` он отдаёт HTML из `commission/index.html`, убирает CSS и указывает главную как canonical. Тело Commission копируется целиком. Публичная `/commission/` обслуживается GitHub Pages. При правке Commission пересобери Worker, чтобы обновить его копию.
+Worker на точной главной https://yuriyleontiev.music/ передаёт ответ GitHub Pages. Для подтверждённых OAI-SearchBot, ChatGPT-User и PerplexityBot он отдаёт копию того же index.html без стилей, предзагрузки и исполняемых скриптов. Текст, ссылки и JSON-LD сохранены. При изменении главной нужно пересобрать Worker. Страница /commission/ обслуживается GitHub Pages.
 
 Проверка сопоставляет User-Agent и `CF-Connecting-IP` с отдельным списком каждого поставщика. Списки обновляются при первом подходящем запросе в экземпляре Worker и затем раз в час, если поступают такие запросы. Пока список недоступен или невалиден, посетитель получает обычный сайт. Оба ответа на главной возвращаются с `no-store` для браузера и CDN. Worker не сохраняет HTML в Cache API.
 

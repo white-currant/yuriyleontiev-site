@@ -41,12 +41,12 @@ function asBlockList({ prefixes }) {
   return allowlist;
 }
 
-export function createPilot(commission, forward = fetch, now = Date.now) {
-  // Change the wrapper only. Commission is the source for every credit and link.
-  const portfolio = commission
-    .replace(/<style>[\s\S]*?<\/style>\s*/i, '')
-    .replace(/^<link rel="stylesheet" href="\/fonts\.css">\s*/m, '')
-    .replace('<link rel="canonical" href="https://yuriyleontiev.music/commission/">', `<link rel="canonical" href="${home}">`);
+export function createPilot(homepage, forward = fetch, now = Date.now) {
+  // Keep visible copy, links and structured data identical to the public homepage.
+  const portfolio = homepage
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<link rel="(?:stylesheet|preload)"[^>]*>/gi, '')
+    .replace(/<script\b(?![^>]*type="application\/ld\+json")[^>]*>[\s\S]*?<\/script>/gi, '');
   const ranges = new Map();
 
   async function verified(request) {
@@ -92,7 +92,7 @@ export function createPilot(commission, forward = fetch, now = Date.now) {
           ...cacheHeaders,
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Language': 'en',
-          'X-Portfolio-Variant': 'commission',
+          'X-Portfolio-Variant': 'portfolio',
         },
       });
     }
