@@ -326,19 +326,22 @@ const PLAY_GAMES = new Map([
   ["farm", "Лунная ферма"],
   ["dungeon", "Подземелье"],
   ["guess", "Угадай трек"],
+  ["moon", "Лунный сад · 2047"],
   ["planets", "Звёздные владения"],
 ]);
 const PLAY_MAX_SECONDS = 330; // пять минут накопления плюс запас на задержку таймера
+const MOON_PLAY_MAX_SECONDS = 8 * 3600;
 const playDay = (at: number) => Math.floor((at + TZ_SHIFT) / 86400);
 const dayStart = (day: number) => day * 86400 - TZ_SHIFT;
 async function recordPlay(uid: number, mode: string, seconds: unknown) {
   const game = PLAY_GAMES.get(mode);
   if (!game || typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 1) return;
   // Часы сервера и конец последнего интервала не дают двум открытым вкладкам удвоить время.
+  const limit=mode==="moon" ? MOON_PLAY_MAX_SECONDS : PLAY_MAX_SECONDS;
   await q(`INSERT OR IGNORE INTO g_play_slice (user, at, sec, game)
     SELECT ?1, ?2, credited, ?4 FROM (
       SELECT MIN(?3, ?2 - COALESCE((SELECT at FROM g_play_slice WHERE user = ?1 ORDER BY at DESC LIMIT 1), 0)) AS credited
-    ) WHERE credited > 0`, [uid, now(), Math.min(PLAY_MAX_SECONDS, Math.floor(seconds)), game]);
+    ) WHERE credited > 0`, [uid, now(), Math.min(limit, Math.floor(seconds)), game]);
 }
 async function playCutover() {
   const [row] = await q(`SELECT
@@ -350,7 +353,7 @@ async function playSlices(uid: number, from: number, until: number) {
   if (from >= until) return [];
   // Последний интервал может начаться до полуночи и прийти уже после неё.
   return q("SELECT at, MIN(sec, at - ?2), game FROM g_play_slice WHERE user = ?1 AND at > ?2 AND at < ?3 ORDER BY at",
-           [uid, from, until + PLAY_MAX_SECONDS]);
+           [uid, from, until + MOON_PLAY_MAX_SECONDS]);
 }
 async function scoreActivity(uid: number, from: number, until: number) {
   if (from >= until) return [];

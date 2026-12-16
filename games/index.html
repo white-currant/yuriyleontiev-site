@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612162230";
+    var BUILD = "202612162321";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -1705,8 +1705,11 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
     var at = performance.now(), elapsed = at - playAt;
     playAt = at;
     // Если устройство уснуло без события видимости, не считаем пропущенный интервал.
-    if (elapsed > 25000) { playCarry = 0; return; }
-    playCarry += elapsed;
+    if (elapsed > 25000) {
+      if(playScreen!=="moon")playCarry=0;
+    }else playCarry+=elapsed;
+    // Для «2047» таймер только копит время. Отправка происходит при уходе с экрана.
+    if(playScreen==="moon"&&!keepalive)return;
     var seconds = Math.floor(playCarry / 1000);
     if (!seconds || (!keepalive && seconds < 300)) return;
     playCarry -= seconds * 1000;
@@ -1726,6 +1729,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
   function playGameFor(id) {
     if (id === "home") return "guild";
     if (id === "game") return "guess";
+    if (id === "moon") return "moon";
     if (id === "planets") return "planets";
     return id.indexOf("farm") === 0 ? "farm" : "";
   }
