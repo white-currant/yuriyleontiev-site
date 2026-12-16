@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612161731";
+    var BUILD = "202612161739";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -1334,14 +1334,6 @@
         </div>
       </div>
       <div class="game-card art-card">
-        <img class="art planet-card-art" id="planet-card-art" src="planets/lobby.webp?v=3" alt="" width="640" height="640">
-        <div class="art-body">
-          <h2>Звёздные владения</h2>
-          <p>Вкладывай пыль в стройки и получай участки на планетах.</p>
-          <button class="btn" id="to-planets" type="button">К планетам</button>
-        </div>
-      </div>
-      <div class="game-card art-card">
         <video class="art" id="moon-art" muted loop playsinline preload="none" poster="art/moon2047.webp" aria-hidden="true">
           <source src="art/moon2047.mp4" type="video/mp4">
         </video>
@@ -1349,6 +1341,14 @@
           <h2>Лунный сад · 2047</h2>
           <p>Соединяй растения и забери семечко на ферму.</p>
           <button class="btn" id="moon-play">Играть</button>
+        </div>
+      </div>
+      <div class="game-card art-card">
+        <img class="art planet-card-art" id="planet-card-art" src="planets/lobby.webp?v=3" alt="" width="640" height="640">
+        <div class="art-body">
+          <h2>Звёздные владения</h2>
+          <p>Вкладывай пыль в стройки и получай участки на планетах.</p>
+          <button class="btn" id="to-planets" type="button">К планетам</button>
         </div>
       </div>
     </div>
