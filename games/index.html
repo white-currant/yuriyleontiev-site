@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612162344";
+    var BUILD = "202612170232";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -1224,7 +1224,7 @@
   .book .bbtn { width: 46px; height: 38px; font-size: 26px; line-height: 1; font-weight: 700; color: #3b2614; background: rgba(120, 80, 30, .16); padding-bottom: 4px; }
   .book .bbtn[disabled] { opacity: .3; }
   .book .bnum { font-size: 13px; font-weight: 700; color: #7a5c38; min-width: 56px; text-align: center; }
-  body[data-screen="moon"] { position:fixed; inset:0; overflow:hidden; overscroll-behavior:none; touch-action:none; background-color:#080c24; background-image:radial-gradient(ellipse at 80% 26%,#3930a759,transparent 56%),linear-gradient(#080c24,#22134a 70%,#0a1638) }
+  body[data-screen="moon"] { position:fixed; inset:0; overflow:hidden; overscroll-behavior:none; background-color:#080c24; background-image:radial-gradient(ellipse at 80% 26%,#3930a759,transparent 56%),linear-gradient(#080c24,#22134a 70%,#0a1638) }
   html:has(body[data-screen="moon"]) { height:100%; background-color:#080c24; overflow:hidden; overscroll-behavior:none }
   body[data-screen="moon"] .attractor { display:none }
   body[data-screen="moon"] main { padding:0; height:100dvh; overflow:hidden }
@@ -1278,8 +1278,13 @@
   #moon-board.wide canvas { height:58% }
   #moon-seed b.long { font-size:clamp(18px,5.5vw,26px) }
   #moon-seed:has(b.long) strong { font-size:clamp(13px,3.7vw,16px) }
-  #moon-path { display:flex; margin:15px 0 10px; align-items:end }
-  #moon-path canvas { width:9.09%; opacity:.33; filter:grayscale(.75); border-bottom:2px solid #393253; padding-bottom:5px }
+  #moon-path {
+    display:flex; margin:15px 0 10px; align-items:end; overflow-x:auto; overflow-y:hidden;
+    touch-action:pan-x; overscroll-behavior:contain; scrollbar-width:none;
+  }
+  #moon-path::-webkit-scrollbar { display:none }
+  #moon-path:focus-visible { outline:1px solid #ffca71; outline-offset:3px }
+  #moon-path canvas { flex:0 0 9.5%; width:9.5%; opacity:.33; filter:grayscale(.75); border-bottom:2px solid #393253; padding-bottom:5px }
   #moon-path canvas.lit { opacity:1; filter:none; border-color:#ffca71 }
   #moon-result { position:absolute; z-index:3; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; background:#080b21e8; text-align:center; padding:10%; gap:20px }
   #moon-status { color:#ffe3aa; font-size:20px; font-weight:600; text-wrap:balance }
@@ -1294,7 +1299,7 @@
     #moon { width:90vw; flex-direction:row; align-items:center; gap:5vw }
     #moon header { max-width:40vw; margin:auto; gap:12px }
     #moon-content { width:min(44vw,calc(100dvh - var(--safe) - var(--bottom) - 68px)); margin:auto }
-    #moon-path { display:none }
+    #moon-path { margin:8px 0 0 }
     #moon-seed { height:58px; gap:6px }
     #moon-seed strong { font-size:14px }
   }
@@ -1528,7 +1533,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
     <div id="moon-content" hidden>
 
       <div id="pond"><div id="moon-board" aria-label="Поле 4 на 4"></div><div id="start-layer" hidden><div id="start-controls"><button class="btn" type="button" id="start-audio"><i class="glint" aria-hidden="true"></i><i class="star s1" aria-hidden="true"></i><i class="star s2" aria-hidden="true"></i><i class="star s3" aria-hidden="true"></i><svg aria-hidden="true" width="19" height="21" viewBox="0 0 19 21" fill="currentColor"><path d="M2 4Q2 .5 5 2L17 9Q19.5 10.5 17 12L5 19Q2 20.5 2 17Z"/></svg>Играть</button><button type="button" id="start-sound" aria-pressed="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/><path class="mute" d="m16 10 5 5m0-5-5 5"/></svg><span>Звук</span></button></div></div></div>
-      <div id="moon-path" aria-label="Рост растений"></div>
+      <div id="moon-path" role="region" tabindex="0" aria-label="Ступени растений"></div>
 
     </div>
     <dialog id="moon-mixer" aria-labelledby="moon-mixer-title">
@@ -10407,11 +10412,16 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       seed.querySelector("b").textContent = formatGameNumber(plant.dust);
       seed.querySelector("b").classList.toggle("long",plant.dust>=10000);
       seed.querySelector("b").title = plant.dust+" пыли за один плод";
-      const first=Math.max(0,Math.min(peak-6,session.plants.length-11));
-      Array.from(path.children).forEach((cv,i)=>{
-        cv.hidden=i<first || i>=first+11;
-        cv.classList.toggle("lit",i<peak);
-      });
+      if(path.dataset.peak!==String(peak)){
+        const firstLook=path.dataset.peak==null;
+        path.dataset.peak=String(peak);
+        Array.from(path.children).forEach((cv,i)=>cv.classList.toggle("lit",i<peak));
+        const current=path.children[peak-1];
+        if(current&&(firstLook||current.getBoundingClientRect().right>path.getBoundingClientRect().right)){
+          const strip=path.getBoundingClientRect(), icon=current.getBoundingClientRect();
+          path.scrollLeft+=icon.left+icon.width/2-strip.left-strip.width/2;
+        }
+      }
       clearFX();
 
       board.querySelectorAll("[data-ghost],.burst").forEach(n=>n.remove());
@@ -10597,6 +10607,8 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
         game=rules.replayRun(data.seed,saved,data.run);
         if (!game) throw new Error("Не удалось восстановить запись партии.");
         path.replaceChildren();
+        delete path.dataset.peak;
+        path.scrollLeft=0;
         data.plants.forEach((s,i) => {
           const cv=el("canvas");
           cv.title=s.name+" · ✦ "+s.dust;
@@ -10780,7 +10792,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       if(active())enableAudio(event);
     },{capture:true,passive:true});
     document.addEventListener("touchmove",event=>{
-      if(active()&&!mixer.open&&event.cancelable)event.preventDefault();
+      if(active()&&!mixer.open&&!path.contains(event.target)&&event.cancelable)event.preventDefault();
     },{capture:true,passive:false});
     function swipe(dir) {
       if (!intro.hidden || !active() || !game || expanding || game.done || claimButton.disabled) return;
@@ -10874,7 +10886,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       cancelDrag();
     };
     addEventListener("keydown",e=>{
-      if (mixer.open || !active() || e.metaKey || e.altKey || e.ctrlKey) return;
+      if (mixer.open || path.contains(e.target) || !active() || e.metaKey || e.altKey || e.ctrlKey) return;
       const dir=["ArrowLeft","ArrowUp","ArrowRight","ArrowDown"].indexOf(e.key);
       if (dir>=0) { e.preventDefault(); enableAudio(); cancelDrag(); swipe(dir); }
     });
