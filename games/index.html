@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612162321";
+    var BUILD = "202612162344";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -232,7 +232,10 @@
   .setrow .swi { flex: none; position: relative; width: 50px; height: 30px; border-radius: 15px; background: rgba(255, 255, 255, .18); transition: background .2s; }
   .setrow .swi::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
   .setrow input:checked + .swi { background: var(--gold, #f2c46b); } .setrow input:checked + .swi::after { transform: translateX(20px); }
-  .devlinks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 0; } .devlinks .devlink { margin: 0; grid-template-columns: 1fr; text-align: center; } .devlinks .devlink.wide { grid-column: 1 / -1; }
+  .devlinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin: 8px 0 0; }
+  .devlinks .devlink { min-height: 44px; margin: 0; padding: 4px 8px; grid-template-columns: minmax(0, 1fr); text-align: center; border-radius: 11px; }
+  .devlinks .devlink b { font-size: 14px; line-height: 1.15; }
+  .devlinks .devlink.wide { grid-column: 1 / -1; }
   .vrec { background: none; border: 0; text-align: center; color: inherit; }
   .vrec canvas { width: 100%; aspect-ratio: 1; }
   .crec canvas { aspect-ratio: 180 / 272; border-radius: 6px; }
