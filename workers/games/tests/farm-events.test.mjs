@@ -375,6 +375,9 @@ test("2047 — повтор входа, рост цен, проверка ход
   const answers = await Promise.all([finish(),finish()]);
   assert.equal(answers[0].reward,s.plants[g.peak-1].name);
   assert.deepEqual(answers[1],answers[0]);
+  assert.match(s.run,/^v3:/);
+  assert.deepEqual(db.prepare("SELECT run,peak,moves,done FROM f_moon_outbox").all().map(Object.values),
+    [[s.run,g.peak,g.moves.length,1]]);
   const rows = db.prepare("SELECT strain,count FROM f_inv WHERE user=? AND count=1").all(player.id);
   assert.equal(rows.length,1);
   const id = rows[0].strain;
@@ -394,6 +397,7 @@ test("2047 — повтор входа, рост цен, проверка ход
   const claim = () => farm.moonFinish(player,second.run,partial.moves,true);
   assert.ok((await farm.moonFinish(player,second.run,"bad",true)).error);
   assert.equal((await claim()).reward,best.name);
+  assert.equal(db.prepare("SELECT done FROM f_moon_outbox WHERE run=?").get(second.run).done,0);
   const badge = async () => (await farm.farmStorage(player,["inv"])).seed_drops[best.id];
   assert.equal(await badge(),START+300);
   advance(120);
@@ -505,10 +509,10 @@ test("2047 — прежняя партия сохраняет цену и наг
   assert.equal(db.prepare("SELECT count FROM f_inv WHERE user=? AND strain='hfa0c5ce25e'").get(player.id).count,1);
 });
 
-test("2047 — при первом 5104 поле расширяется, старые клетки остаются в центре",()=>{
+test("2047 — при первом 1274 поле расширяется, старые клетки остаются в центре",()=>{
   for (const dir of [0,1,2,3]) {
     const g=start(2047);
-    g.cells=[10,10,2,0,10,0,0,0,...Array(8).fill(0)];
+    g.cells=[8,8,2,0,8,0,0,0,...Array(8).fill(0)];
     const {beforeExpansion}=move(g,dir);
     assert.equal(g.size,6);
     assert.equal(g.done,false);
@@ -536,4 +540,14 @@ test("2047 — на 6×6 партия завершается, только ко�
   assert.ok(move(g,2));
   assert.ok(g.done);
   assert.equal(move(g,0),false);
+});
+
+test("2047 — начатая v2 расширяется только на 11-й ступени",()=>{
+  const g=start(7,false,11);
+  g.cells=[8,8,...Array(14).fill(0)];
+  assert.equal(move(g,0).beforeExpansion,null);
+  assert.equal(g.size,4);
+  g.cells=[10,10,...Array(14).fill(0)];
+  assert.ok(move(g,0).beforeExpansion);
+  assert.equal(g.size,6);
 });

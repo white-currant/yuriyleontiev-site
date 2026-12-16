@@ -2968,7 +2968,7 @@ export async function monoFeed(after: number) {                 // для бот
 }
 export async function forgetFarm(uid: number) {
   await q("UPDATE f_strain_origin SET breeder = NULL WHERE breeder = ?", [uid]);
-  for (const sql of ["DELETE FROM f_moon2047 WHERE user = ?", "DELETE FROM f_farms WHERE user = ?", "DELETE FROM f_plots WHERE user = ?", "DELETE FROM g_items WHERE user = ? AND game = 'farm'",
+  for (const sql of ["DELETE FROM f_moon_outbox WHERE user = ?", "DELETE FROM f_moon2047 WHERE user = ?", "DELETE FROM f_farms WHERE user = ?", "DELETE FROM f_plots WHERE user = ?", "DELETE FROM g_items WHERE user = ? AND game = 'farm'",
                      "DELETE FROM f_gifts WHERE to_user = ?", "DELETE FROM f_daily WHERE user = ?", "DELETE FROM f_inv WHERE user = ?", "DELETE FROM f_stall WHERE user = ?", "DELETE FROM f_plotev WHERE user = ?", "DELETE FROM f_evlog WHERE user = ?", "DELETE FROM f_stars WHERE user = ?", "DELETE FROM f_cratercrop WHERE user = ?", "DELETE FROM f_mono WHERE user = ?", "DELETE FROM f_monomark WHERE user = ?", "DELETE FROM f_clumps WHERE user = ?", "DELETE FROM f_notify WHERE user = ?", "DELETE FROM f_orders WHERE user = ?", "DELETE FROM f_chest WHERE user = ?", "DELETE FROM f_prices WHERE user = ?",
                      "DELETE FROM f_sales WHERE seller = ?", "DELETE FROM f_barn WHERE user = ?", "DELETE FROM f_builds WHERE user = ?", "DELETE FROM f_jobs WHERE user = ?",
                      "DELETE FROM f_levels WHERE user = ?", "DELETE FROM f_jobtake WHERE user = ?",
@@ -3456,7 +3456,7 @@ export async function fertilize(u: any, idx: number, starter = false) {
 }
 
 // «2047» — одна активная партия на игрока. Сорта фиксированы для всех партий v1.
-import { replay } from "../../../games/moon2047.mjs";
+import { replay, originalLimit, expandAt } from "../../../games/moon2047.mjs";
 
 // Уже выведенные гибриды Гербария по возрастанию цены плода. Порядок сохраняется до конца партии.
 const moonOriginal = [
@@ -3518,15 +3518,16 @@ const moonDouble = [
 ];
 
 // Старые UUID без префикса по-прежнему дают тот же сорт, который показан на поле.
-const moonLineup = (run: string) => run.startsWith("v2:") ? moonDouble : moonOriginal;
+const moonLineup = (run: string) => /^v[23]:/.test(run) ? moonDouble : moonOriginal;
 
-export async function moonStart(u: any) {
-  const run = "v2:" + crypto.randomUUID();
+export async function moonStart(u: any, current = true) {
+  const run = (current ? "v3:" : "v2:") + crypto.randomUUID();
   const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   await q(`INSERT INTO f_moon2047 (user,run,seed) VALUES (?,?,?)
     ON CONFLICT(user) DO UPDATE SET run=excluded.run, seed=excluded.seed, reward=NULL
     WHERE reward IS NOT NULL`, [u.id, run, seed]);
   const [[active, initial]] = await q("SELECT run,seed FROM f_moon2047 WHERE user=?", [u.id]);
+  if (!current && active.startsWith("v3:")) return { error: "Обнови игру, чтобы продолжить партию." };
   const moonIds = moonLineup(active);
   const catalog = await strains(moonIds);
   if (moonIds.some(id => !catalog[id])) return { error: "Не удалось загрузить сорта Гербария" };
@@ -3538,13 +3539,13 @@ export async function moonStart(u: any) {
 }
 
 export async function moonFinish(u: any, run: unknown, moves: unknown, claim = false) {
-  if (typeof run !== "string" || !/^(?:v2:)?[a-f0-9-]{36}$/.test(run)) return { error: "Неизвестная партия" };
+  if (typeof run !== "string" || !/^(?:v[23]:)?[a-f0-9-]{36}$/.test(run)) return { error: "Неизвестная партия" };
   const receipt = "SELECT seed,reward FROM f_moon2047 WHERE user=? AND run=?";
   const args = [u.id, run];
   const [row] = await q(receipt, args);
   if (!row) return { error: "Партия уже сменилась. Зайди в игру снова." };
   if (row[1]) return { reward: row[1] };
-  const game = replay(row[0], moves, moonLineup(run) === moonOriginal);
+  const game = replay(row[0], moves, moonLineup(run) === moonOriginal, run.startsWith("v3:") ? expandAt : originalLimit);
   if (!game || (!game.done && !claim)) return { error: "Партия не завершена или запись ходов повреждена" };
   const moonIds = moonLineup(run);
   const catalog = await strains(moonIds);
@@ -3561,6 +3562,9 @@ export async function moonFinish(u: any, run: unknown, moves: unknown, claim = f
       ON CONFLICT(user,strain) DO UPDATE SET count=count+1`).bind(u.id,id),
     DB.prepare("INSERT INTO f_evlog (user,kind,at) SELECT ?,?,? WHERE changes()=1")
       .bind(u.id, SEED_DROP_KEY + id, awardedAt),
+    DB.prepare(`INSERT INTO f_moon_outbox(run,user,peak,moves,strain,reward,dust,done,at)
+      SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1`)
+      .bind(run,u.id,game.peak,game.moves.length,id,name,plant.dust,Number(game.done),awardedAt),
     DB.prepare("DELETE FROM f_evlog WHERE user=? AND kind=? AND at<? AND changes()=1")
       .bind(u.id, SEED_DROP_KEY + id, awardedAt),
   ]);

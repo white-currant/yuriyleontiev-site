@@ -531,6 +531,17 @@ async function handle(req: Request, env: any): Promise<Response> {
   if (url.pathname.startsWith("/bot/")) {
     const key = ENV.GAMES_KEY;
     if (!key || req.headers.get("x-games-key") !== key) return json({ error: "key" }, 403);
+    if (url.pathname === "/bot/moon-results") {
+      if (req.method === "GET") return json({rows: await q(
+        "SELECT run,user,peak,moves,strain,reward,dust,done,at FROM f_moon_outbox ORDER BY rowid LIMIT 80")});
+      if (req.method === "POST") {
+        const {runs} = await req.json();
+        if (!Array.isArray(runs) || !runs.length || runs.length > 80 ||
+            runs.some(r => typeof r !== "string" || !/^(?:v[23]:)?[a-f0-9-]{36}$/.test(r))) return json({error:"runs"},400);
+        await q(`DELETE FROM f_moon_outbox WHERE run IN (${runs.map(() => "?").join(",")})`,runs);
+        return json({ok:true});
+      }
+    }
     if (req.method === "GET" && url.pathname === "/bot/santa-letters") {
       const after = Number(url.searchParams.get("after") || 0);
       if (!Number.isSafeInteger(after) || after < 0) return json({error:"cursor"},400);
@@ -763,7 +774,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     }
     case "/api/farm/herbarium": return json(await farm.herbarium(body || {}, await hiddenIds()));
     case "/api/dg": return json(await farm.dgState(user));
-    case "/api/farm/moon-start": return json(await farm.moonStart(user));
+    case "/api/farm/moon-start": return json(await farm.moonStart(user, body?.version === 3));
     case "/api/farm/moon-finish": return json(await farm.moonFinish(user, body?.run, body?.moves, body?.claim === true));
     case "/api/dg/pack": return json(await farm.dgPack(user, String(body.item || "").slice(0, 80), body.slot == null ? -1 : Number(body.slot)));
     case "/api/dg/start": return json(await farm.dgStart(user, String(body.size || "")));

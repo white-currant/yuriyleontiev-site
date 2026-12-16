@@ -1,5 +1,6 @@
 // Одинаковые правила в Telegram и при проверке партии в Worker.
-export const expandAt = 11;
+export const expandAt = 9;
+export const originalLimit = 11;
 export const maxLevel = 36 + 3; // 36 клеток, самый высокий выпадающий уровень — третий.
 
 export function spawnLevel(peak, roll) {
@@ -26,8 +27,8 @@ function sow(game) {
   }
 }
 
-export function start(seed, legacy=false) {
-  const game = { cells: Array(16).fill(0), size:4, legacy, seed, peak:1, moves:"", done:false };
+export function start(seed, legacy=false, threshold=expandAt) {
+  const game = { cells: Array(16).fill(0), size:4, legacy, threshold:legacy ? originalLimit : threshold, seed, peak:1, moves:"", done:false };
   sow(game);
   sow(game);
   return game;
@@ -71,7 +72,7 @@ function shift(game, dir, scratch) {
   game.cells=next;
   game.peak=peak;
   game.born=-1;
-  if (game.size===4 && peak>=expandAt) {
+  if (game.size===4 && peak>=game.threshold) {
     if (game.legacy) {
       game.done=true;
       return step || true;
@@ -93,9 +94,9 @@ export function move(game,dir) {
   return step;
 }
 
-export function replay(seed,moves,legacy=false) {
+export function replay(seed,moves,legacy=false,threshold=expandAt) {
   if (typeof moves!=="string" || (legacy && moves.length>8192)) return null;
-  const game=start(seed,legacy);
+  const game=start(seed,legacy,threshold);
   let scratch=Array(16);
   for (let i=0;i<moves.length;i++) {
     const prev=game.cells;

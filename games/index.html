@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612161858";
+    var BUILD = "202612161909";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -10373,7 +10373,7 @@
           toast("В инвентаре фермы +1 семечко «"+res.reward+"». Флажок на 5 минут.");
           return;
         }
-        message((game.legacy && game.peak===rules.expandAt?"Победа!":"Ходов больше нет.")+" В инвентаре фермы +1 семечко «"+res.reward+"».","Ещё партия",open);
+        message((game.legacy && game.peak===rules.originalLimit?"Победа!":"Ходов больше нет.")+" В инвентаре фермы +1 семечко «"+res.reward+"».","Ещё партия",open);
       } catch (e) {
         if (current===epoch && active()) message("Награда не подтверждена. "+e.message,"Проверить снова",()=>finish(claim));
       }
@@ -10385,14 +10385,14 @@
       $("moon-content").hidden=true;
       message("Готовим грядки…");
       try {
-        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=3"),readGame("/api/farm/moon-start")]);
+        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=4"),readGame("/api/farm/moon-start",{version:3})]);
         if (current!==epoch || !active()) return;
         if (!data.run) throw new Error(data.error || "Не удалось начать игру");
         session=data; rules=engine;
         let saved="";
         try { saved=localStorage.getItem("moon2047:"+data.run) || ""; } catch (_) {}
-        const legacy=data.plants.length===rules.expandAt;
-        game=rules.replay(data.seed,saved,legacy);
+        const legacy=data.plants.length===rules.originalLimit;
+        game=rules.replay(data.seed,saved,legacy,data.run.startsWith("v3:") ? rules.expandAt : rules.originalLimit);
         if (!game) throw new Error("Не удалось восстановить запись партии.");
         path.replaceChildren();
         data.plants.forEach((s,i) => {
