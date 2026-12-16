@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612162218";
+    var BUILD = "202612162230";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -1237,13 +1237,26 @@
     #moon-sky { animation:moon-drift 50s ease-in-out infinite alternate }
     @keyframes moon-drift { to {transform:translate3d(3%,-5%,0)} }
   }
-  .moon-nav { display:flex; align-items:center; justify-content:space-between; gap:4px; padding-top:4px }
-  #moon-claim { min-height:44px; padding:0 12px; border-radius:12px; color:#ffe2a4; background:#ffc46116; border:1px solid #ffce7840; font-size:clamp(12px,3.6vw,15px); font-weight:650 }
-  #moon-restart { min-height:44px; padding:0 4px; color:#f6deb6; font-size:13px; font-weight:700; }
-  #moon-restart:disabled { opacity:.45; }
-  #moon-claim:active { background:#ffc46133 }
-  #moon-claim:disabled { opacity:.45 }
-  #moon-exit { align-self:flex-start; min-height:40px; color:#c3c6e0; font-size:15px; font-weight:600 }
+  .moon-nav {
+    display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;padding-top:4px;
+  }
+  .moon-nav button {
+    position:relative;display:inline-flex;align-items:center;justify-content:center;width:44px;min-height:44px;
+    padding:0;white-space:nowrap;border-radius:10px;font-size:13px;font-weight:700;
+    color:#f2dcba;-webkit-tap-highlight-color:transparent;
+  }
+  #moon-restart { grid-column:3;justify-self:end;background:#2a20445c;border:1px solid #8e75b444; }
+  #sound-toggle { grid-column:2;justify-self:center;min-width:44px;padding:0;color:#e7b860; }
+  #sound-toggle svg { width:20px;height:20px; }
+  #moon-claim {
+    grid-column:1;min-width:0;background:#f9b83b22;
+    border:1px solid #f2bd6b70;color:#ffdf9a;
+  }
+  .moon-nav button:active { background:#f8c26d26; }
+  .moon-nav button:disabled { opacity:.45; }
+  @media(max-width:360px) {
+    .moon-nav { gap:4px; }
+  }
   #moon-content { margin-top:clamp(8px,4dvh,48px); margin-bottom:clamp(12px,calc(50dvh - 85vw),16dvh) }
   #moon-seed { height:clamp(64px,10dvh,88px); display:flex; align-items:center; text-align:left; gap:10px; font-size:13px; color:#afb6d7; line-height:1.2 }
   #moon-seed strong { display:block; color:#fff1cc; font-size:clamp(14px,4.2vw,18px); margin-top:3px }
@@ -1272,7 +1285,6 @@
   @media(max-height:710px) {
     #moon-content { margin-top:6px; margin-bottom:clamp(0px,calc(50dvh - 85vw),24px) }
     #moon-path { margin:10px 0 0 }
-    #moon-exit { min-height:40px; font-size:13px }
   }
   @media(orientation:landscape) and (max-height:600px) {
     body[data-screen="moon"] main { max-width:none }
@@ -1292,10 +1304,8 @@
   border:2px solid #ffedaa;box-shadow:0 0 4px #ffbd38,0 0 12px #ff9204bd,inset 0 0 9px #ffaf26ac}
 #moon-board.wide .burst{border-width:1.5px}
 #moon-board span:has(.burst){z-index:4!important}
-#sound-toggle{height:42px;width:42px;display:grid;place-items:center;color:#ffdb94;border-radius:12px}
 #sound-toggle[aria-pressed=false]{color:#979bb9}
 button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
-#sound-toggle:active{background:#ffd35d20}
 #reward-portrait{position:relative;isolation:isolate;flex:0 0 auto;display:grid;place-items:center;width:clamp(46px,15vw,67px);aspect-ratio:1}
 #reward-portrait::before{content:"";position:absolute;z-index:-1;inset:-10%;background:radial-gradient(ellipse,#bb75ff61,transparent 69%);opacity:.85}
 #reward-portrait canvas{display:block;width:88%;height:auto;filter:drop-shadow(0 2px 6px #13082a)}
@@ -1502,10 +1512,9 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
     <header>
       <canvas id="moon-sky" aria-hidden="true"></canvas>
       <div class="moon-nav">
-        <button id="moon-exit">‹ Гильдия</button>
-        <button type="button" id="moon-restart" disabled>Заново</button>
+        <button type="button" id="moon-claim" disabled aria-label="Забрать семечко" title="Забрать семечко"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M19.7 3.5c1 4.9.2 10.2-3.4 13.8-2.8 2.8-7 3.1-9.5.6-2.4-2.4-2.2-6.7.6-9.5C11 4.8 16.1 4.1 19.7 3.5Z"/><path d="M8.7 15.4c1.4-2.8 3.6-4.8 6.6-6.2" stroke="#6d380e" stroke-width="1.5"/></svg></button>
         <button type="button" id="sound-toggle" aria-label="Громкость игры" aria-haspopup="dialog" aria-pressed="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/><path class="mute" d="m16 10 5 5m0-5-5 5"/></svg></button>
-        <button type="button" id="moon-claim" disabled>Выйти и забрать семечко</button>
+        <button type="button" id="moon-restart" disabled aria-label="Заново" title="Заново"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 1.5 7.8M4 5v5h5"/></svg></button>
       </div>
       <div id="moon-seed" hidden>
         <span id="reward-portrait" aria-hidden="true"><canvas></canvas></span>
@@ -10205,6 +10214,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
   document.querySelectorAll("[data-go]").forEach(function (b) {
     b.onclick = function () { var to = b.dataset.go; if (to === "home") home(); else if (to === "farm") openFarm(); else if (to === "farm-neighbors") openNeighbors(); };
   });
+  let leaveMoon;
   function back() {
     if ($("santaDialog").open) { $("santaClose").click(); return; }
     if ($("sackdialog")) { $("sackdialog").lastChild.click(); return; }
@@ -10215,6 +10225,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       if (!topSheet._stepBack || !topSheet._stepBack()) topSheet.click();
       return;
     }      // «Назад» Телеграма сначала закрывает открытое окно, а не уходит с экрана
+    if (cur === "moon" && leaveMoon) { leaveMoon(); return; }
     if (cur === "planets" && planets.back()) return;
     if (cur === "farm-visit") openNeighbors(); else if (cur === "farm-neighbors" || cur === "farm-shop") openFarm(); else home();
   }
@@ -10298,7 +10309,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       ctx.globalAlpha=.15+randomStar()*.58;
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fill();
     }
-    $("moon-back").onclick=()=>$("moon-exit").click();
+    $("moon-back").onclick=back;
     const cover=$("moon-art");
     function updateCover() {
       if (document.hidden || reduced.matches || !cover.getClientRects().length) cover.pause();
@@ -10865,11 +10876,13 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       open();
     }
     $("moon-art").onclick=$("moon-play").onclick=enter;
-    $("moon-exit").onclick=()=>{
+    leaveMoon=()=>{
+      if(mixer.open){mixer.close();return}
       epoch++;
+      gesture=null;
       resetAudio();
       clearFX();
-      back();
+      home();
     };
   })();
 
