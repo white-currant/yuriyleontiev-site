@@ -1,5 +1,6 @@
 // Одинаковые правила в Telegram и при проверке партии в Worker.
 export const expandAt = 9;
+export const expandAgainAt = 11;
 export const originalLimit = 11;
 export const maxLevel = 36 + 3; // 36 клеток, самый высокий выпадающий уровень — третий.
 
@@ -27,8 +28,8 @@ function sow(game) {
   }
 }
 
-export function start(seed, legacy=false, threshold=expandAt) {
-  const game = { cells: Array(16).fill(0), size:4, legacy, threshold:legacy ? originalLimit : threshold, seed, peak:1, moves:"", done:false };
+export function start(seed, legacy=false, threshold=expandAt, staged=false) {
+  const game = { cells: Array(16).fill(0), size:4, legacy, threshold:legacy ? originalLimit : threshold, staged, seed, peak:1, moves:"", done:false };
   sow(game);
   sow(game);
   return game;
@@ -41,7 +42,13 @@ function lines(size) {
       return dir % 2 ? p*size+r : r*size+p;
     })));
 }
-const boards = {4:lines(4), 6:lines(6)};
+const boards = {4:lines(4), 5:lines(5), 6:lines(6)};
+
+export function replayRun(seed, moves, run) {
+  const staged=run.startsWith("v4:");
+  const legacy=!/^v[234]:/.test(run);
+  return replay(seed,moves,legacy,staged||run.startsWith("v3:")?expandAt:originalLimit,staged);
+}
 
 // При проверке длинной записи не создаём объекты для анимации каждого хода.
 function shift(game, dir, scratch) {
@@ -72,15 +79,24 @@ function shift(game, dir, scratch) {
   game.cells=next;
   game.peak=peak;
   game.born=-1;
-  if (game.size===4 && peak>=game.threshold) {
+  const oldSize=game.size;
+  const nextSize=oldSize===4 && peak>=game.threshold ? (game.staged?5:6)
+    : oldSize===5 && peak>=expandAgainAt ? 6 : oldSize;
+  if (nextSize!==oldSize) {
     if (game.legacy) {
       game.done=true;
       return step || true;
     }
-    if (step) step.beforeExpansion=next;
-    game.size=6;
-    game.cells=Array(36).fill(0);
-    next.forEach((n,i)=>{game.cells[(1+(i>>2))*6+1+i%4]=n;});
+    const offset=nextSize===5?0:1;
+    if(step){
+      step.beforeExpansion=next;
+      step.expansionOffset=offset;
+    }
+    game.size=nextSize;
+    game.cells=Array(nextSize*nextSize).fill(0);
+    next.forEach((n,i)=>{
+      game.cells[(Math.floor(i/oldSize)+offset)*nextSize+i%oldSize+offset]=n;
+    });
   }
   sow(game);
   const size=game.size;
@@ -94,14 +110,14 @@ export function move(game,dir) {
   return step;
 }
 
-export function replay(seed,moves,legacy=false,threshold=expandAt) {
+export function replay(seed,moves,legacy=false,threshold=expandAt, staged=false) {
   if (typeof moves!=="string" || (legacy && moves.length>8192)) return null;
-  const game=start(seed,legacy,threshold);
+  const game=start(seed,legacy,threshold,staged);
   let scratch=Array(16);
   for (let i=0;i<moves.length;i++) {
     const prev=game.cells;
     if (!shift(game,moves.charCodeAt(i)-48,scratch)) return null;
-    scratch=prev.length===game.cells.length ? prev : Array(36);
+    scratch=prev.length===game.cells.length ? prev : Array(game.cells.length);
   }
   game.moves=moves;
   return game;

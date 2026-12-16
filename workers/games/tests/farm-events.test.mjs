@@ -291,7 +291,7 @@ test("Письмо принимается один раз за неделю, д�
   assert.deepEqual(await farm.santaLetters(1),{done:true,rows:[]});
 });
 
-import { start, move, replay, maxLevel, spawnLevel } from "../../../games/moon2047.mjs";
+import { start, move, replay, replayRun, maxLevel, spawnLevel } from "../../../games/moon2047.mjs";
 
 test("2047 — слияние один раз, пустой ход, победа", () => {
   const g = start(37,true);
@@ -356,26 +356,27 @@ test("2047 — повтор входа, рост цен, проверка ход
   const s = await farm.moonStart(player);
   assert.deepEqual(s.plants.map(p => p.id),catalog.map(r => r[0]));
   assert.deepEqual(await farm.moonStart(player),s);
+  assert.ok((await farm.moonStart(player,3)).error);
   assert.equal(s.plants.length,maxLevel);
   assert.deepEqual(s.plants.slice(0,11).map(p=>p.dust),[5, 10, 20, 40, 80, 160, 320, 637, 1274, 2552, 5104]);
   for (let i=1;i<s.plants.length;i++) {
     const sum=2*s.plants[i-1].dust;
     assert.ok(Math.abs(s.plants[i].dust-sum)/sum < (i<11 ? .005 : i<19 ? .01 : .17));
   }
-  const g = start(s.seed);
+  const g = replayRun(s.seed,"",s.run);
   assert.ok((await farm.moonFinish(player,s.run,"")).error);
   while (!g.done) {
     const dir = g.moves.length % 4;
     assert.ok([0,1,2,3].some(i => move(g,(dir+i)%4)));
   }
-  assert.deepEqual(replay(s.seed,g.moves),g);
+  assert.deepEqual(replayRun(s.seed,g.moves,s.run),g);
   assert.ok((await farm.moonFinish({id:102},s.run,g.moves)).error);
   assert.ok((await farm.moonFinish(player,s.run,g.moves+"0")).error);
   const finish = () => farm.moonFinish(player,s.run,g.moves);
   const answers = await Promise.all([finish(),finish()]);
   assert.equal(answers[0].reward,s.plants[g.peak-1].name);
   assert.deepEqual(answers[1],answers[0]);
-  assert.match(s.run,/^v3:/);
+  assert.match(s.run,/^v4:/);
   assert.deepEqual(db.prepare("SELECT run,peak,moves,done FROM f_moon_outbox").all().map(Object.values),
     [[s.run,g.peak,g.moves.length,1]]);
   const rows = db.prepare("SELECT strain,count FROM f_inv WHERE user=? AND count=1").all(player.id);
@@ -387,7 +388,7 @@ test("2047 — повтор входа, рост цен, проверка ход
   const second = await farm.moonStart(player);
   assert.notEqual(second.run,s.run);
   assert.ok((await finish()).error);
-  const partial = start(second.seed);
+  const partial = replayRun(second.seed,"",second.run);
   while (partial.peak < 3) {
     const dir = partial.moves.length % 4;
     assert.ok([0,1,2,3].some(i => move(partial,(dir+i)%4)));
@@ -550,4 +551,23 @@ test("2047 — начатая v2 расширяется только на 11-й 
   g.cells=[10,10,...Array(14).fill(0)];
   assert.ok(move(g,0).beforeExpansion);
   assert.equal(g.size,6);
+});
+
+
+test("2047 — v4 расширяется на 9-й и 11-й ступени, v3 расширяется сразу до 6×6",()=>{
+  const run="v4:demo", g=replayRun(49,"",run), expansions=[];
+  for(let d=0;d<3500&&!g.done&&g.size<6;d++){
+    const dir=d%4,step=move(g,dir);
+    if(!step?.beforeExpansion)continue;
+    expansions.push([g.peak,g.size]);
+    const before=step.beforeExpansion;
+    const size=Math.sqrt(before.length),offset=step.expansionOffset;
+    before.forEach((value,i)=>{
+      const dst=(Math.floor(i/size)+offset)*g.size+i%size+offset;
+      if(dst!==g.born)assert.equal(g.cells[dst],value);
+    });
+    assert.deepEqual(replayRun(49,g.moves,run),g);
+    if(g.size===5)assert.equal(replayRun(49,g.moves,"v3:demo").size,6);
+  }
+  assert.deepEqual(expansions,[[9,5],[11,6]]);
 });
