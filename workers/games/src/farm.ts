@@ -3520,14 +3520,19 @@ const moonDouble = [
 // Старые UUID без префикса по-прежнему дают тот же сорт, который показан на поле.
 const moonLineup = (run: string) => /^v[234]:/.test(run) ? moonDouble : moonOriginal;
 
-export async function moonStart(u: any, version = 4) {
+const moonRunPattern = /^(?:v[234]:)?[a-f0-9-]{36}$/;
+
+export async function moonStart(u: any, version = 4, restart?: unknown) {
+  if(version<4)return { error: "Обнови игру, чтобы открыть новую партию." };
+  if(restart!=null && (typeof restart!=="string" || !moonRunPattern.test(restart))){
+    return { error: "Неизвестная партия" };
+  }
   const run = ("v"+version+":") + crypto.randomUUID();
   const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   await q(`INSERT INTO f_moon2047 (user,run,seed) VALUES (?,?,?)
     ON CONFLICT(user) DO UPDATE SET run=excluded.run, seed=excluded.seed, reward=NULL
-    WHERE reward IS NOT NULL`, [u.id, run, seed]);
+    WHERE reward IS NOT NULL OR (reward IS NULL AND f_moon2047.run = ?)`, [u.id, run, seed, restart ?? null]);
   const [[active, initial]] = await q("SELECT run,seed FROM f_moon2047 WHERE user=?", [u.id]);
-  if (/^v[234]:/.test(active) && Number(active[1])>version) return { error: "Обнови игру, чтобы продолжить партию." };
   const moonIds = moonLineup(active);
   const catalog = await strains(moonIds);
   if (moonIds.some(id => !catalog[id])) return { error: "Не удалось загрузить сорта Гербария" };
@@ -3539,11 +3544,11 @@ export async function moonStart(u: any, version = 4) {
 }
 
 export async function moonFinish(u: any, run: unknown, moves: unknown, claim = false) {
-  if (typeof run !== "string" || !/^(?:v[234]:)?[a-f0-9-]{36}$/.test(run)) return { error: "Неизвестная партия" };
+  if (typeof run !== "string" || !moonRunPattern.test(run)) return { error: "Неизвестная партия" };
   const receipt = "SELECT seed,reward FROM f_moon2047 WHERE user=? AND run=?";
   const args = [u.id, run];
   const [row] = await q(receipt, args);
-  if (!row) return { error: "Партия уже сменилась. Зайди в игру снова." };
+  if (!row) return { error: "Партия уже сменилась. Начни новую игру.", stale: true };
   if (row[1]) return { reward: row[1] };
   const game = replayRun(row[0],moves,run);
   if (!game || (!game.done && !claim)) return { error: "Партия не завершена или запись ходов повреждена" };
@@ -3569,5 +3574,5 @@ export async function moonFinish(u: any, run: unknown, moves: unknown, claim = f
       .bind(u.id, SEED_DROP_KEY + id, awardedAt),
   ]);
   const [saved] = await q(receipt, args);
-  return saved ? { reward: saved[1] } : { error: "Партия сменилась. Зайди в игру снова." };
+  return saved ? { reward: saved[1] } : { error: "Партия уже сменилась. Начни новую игру.", stale: true };
 }

@@ -385,8 +385,15 @@ test("2047 — повтор входа, рост цен, проверка ход
   assert.equal(id,s.plants[g.peak-1].id);
   assert.equal(db.prepare("SELECT count(*) AS n FROM f_strains").get().n,2+maxLevel);
   assert.equal((await farm.strains([id]))[id].name,answers[0].reward);
-  const second = await farm.moonStart(player);
-  assert.notEqual(second.run,s.run);
+  const abandoned = await farm.moonStart(player);
+  assert.notEqual(abandoned.run,s.run);
+  assert.ok((await farm.moonStart(player,4,"invalid")).error);
+  const second = await farm.moonStart(player,4,abandoned.run);
+  assert.notEqual(second.run,abandoned.run);
+  assert.deepEqual(await farm.moonStart(player,4,abandoned.run),second);
+  assert.equal((await farm.moonFinish(player,abandoned.run,"",true)).stale,true);
+  assert.equal(db.prepare("SELECT sum(count) AS n FROM f_inv WHERE user=?").get(player.id).n,31);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM f_moon_outbox").get().n,1);
   assert.ok((await finish()).error);
   const partial = replayRun(second.seed,"",second.run);
   while (partial.peak < 3) {

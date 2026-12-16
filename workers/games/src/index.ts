@@ -774,7 +774,7 @@ async function handle(req: Request, env: any): Promise<Response> {
     }
     case "/api/farm/herbarium": return json(await farm.herbarium(body || {}, await hiddenIds()));
     case "/api/dg": return json(await farm.dgState(user));
-    case "/api/farm/moon-start": return json(await farm.moonStart(user, body?.version === 4 ? 4 : body?.version === 3 ? 3 : 2));
+    case "/api/farm/moon-start": return json(await farm.moonStart(user, body?.version === 4 ? 4 : body?.version === 3 ? 3 : 2, body?.restart));
     case "/api/farm/moon-finish": return json(await farm.moonFinish(user, body?.run, body?.moves, body?.claim === true));
     case "/api/dg/pack": return json(await farm.dgPack(user, String(body.item || "").slice(0, 80), body.slot == null ? -1 : Number(body.slot)));
     case "/api/dg/start": return json(await farm.dgStart(user, String(body.size || "")));
