@@ -3459,7 +3459,7 @@ export async function fertilize(u: any, idx: number, starter = false) {
 import { replay } from "../../../games/moon2047.mjs";
 
 // Уже выведенные гибриды Гербария по возрастанию цены плода. Порядок сохраняется до конца партии.
-const moonIds = [
+const moonOriginal = [
   "h987cd9ad50", // Солнечный мох
   "hfa0c5ce25e", // Лунный кактус
   "h003c12c7e8", // Туманные колосья
@@ -3473,13 +3473,61 @@ const moonIds = [
   "h82cd56219e", // Огненный звездоцвет
 ];
 
+// До расширения погрешность меньше 0,5%, до 19-го уровня — меньше 1%.
+// Дальше рост цен ограничен фактическими сортами Гербария.
+const moonDouble = [
+  "h987cd9ad50", // 5 · Солнечный мох
+  "h6136abde1a", // 10 · Лунный хрусталь
+  "h2b4e3c96c4", // 20 · Кометные ягоды
+  "hb65538f333", // 40 · Кометные грибы
+  "h7bfde63465", // 80 · Щедрые туманные колосья
+  "hdfa3dc76ea", // 160 · Счастливая кометная тыква
+  "h6c61c3101c", // 320 · Щедрые сияющие грибы
+  "h79fc62caa7", // 637 · Сияющий звездоцвет
+  "h7d8b5f056c", // 1274 · Огненный кактус
+  "h1adbf21e8d", // 2552 · Щедрый солнечный кактус
+  "h755f83c795", // 5104 · Щедрый огненный хрусталь
+  "h4a714ffca9", // 10194 · Счастливый солнечный хрусталь
+  "h46823490bc", // 20376 · Щедрая кометная тыква
+  "h2d465e12d6", // 40449 · Щедрый огненный хрусталь
+  "h1cd1aea8ef", // 80716 · Звёздные колосья
+  "hca8f662908", // 162010 · Дождевой огненный звездоцвет
+  "h10b91be32c", // 322196 · Огненный кактус
+  "h5a903cd849", // 640179 · Щедрые солнечные колосья
+  "h22cfa46668", // 1270906 · Щедрый кометный хрусталь
+  "hbb618f1d4d", // 2240798 · Щедрые полуночные ягоды
+  "ha45b51c00a", // 3909823 · Стойкий полуночный мох
+  "hb5e9dab5ea", // 6815406 · Щедрые полуночные ягоды
+  "h7d4bc5feee", // 11876084 · Полуночные грибы
+  "h310b8c3ace", // 20665044 · Стойкий кометный звездоцвет
+  "h9bbe5c0436", // 35648485 · Щедрые туманные колосья
+  "h14b65c04fd", // 60953133 · Щедрый туманный мох
+  "h2837729c95", // 104038685 · Щедрый сияющий звездоцвет
+  "h84cbeaab96", // 178108007 · Полуночные ягоды
+  "hb19efa3939", // 306806072 · Ледяной хрусталь
+  "h9d622e31d5", // 527400739 · Щедрый солнечный кактус
+  "h3024149fe2", // 910792587 · Плодовитый солнечный хрусталь
+  "h50f99a1624", // 1566439905 · Кометный мох
+  "h29960ee6f1", // 2694899170 · Полуночный звездоцвет
+  "h259ba3c3de", // 4666558311 · Щедрая звёздная тыква
+  "hfadc0e0a36", // 8064364837 · Звёздные грибы
+  "hb851021be2", // 14088006813 · Звёздный хрусталь
+  "h3746763458", // 23505573661 · Щедрые звёздные ягоды
+  "hf9becb2bd0", // 41838570847 · Щедрый звёздный хрусталь
+  "h1eb7fbf232", // 74323143471 · Щедрый туманный кактус
+];
+
+// Старые UUID без префикса по-прежнему дают тот же сорт, который показан на поле.
+const moonLineup = (run: string) => run.startsWith("v2:") ? moonDouble : moonOriginal;
+
 export async function moonStart(u: any) {
-  const run = crypto.randomUUID();
+  const run = "v2:" + crypto.randomUUID();
   const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   await q(`INSERT INTO f_moon2047 (user,run,seed) VALUES (?,?,?)
     ON CONFLICT(user) DO UPDATE SET run=excluded.run, seed=excluded.seed, reward=NULL
     WHERE reward IS NOT NULL`, [u.id, run, seed]);
   const [[active, initial]] = await q("SELECT run,seed FROM f_moon2047 WHERE user=?", [u.id]);
+  const moonIds = moonLineup(active);
   const catalog = await strains(moonIds);
   if (moonIds.some(id => !catalog[id])) return { error: "Не удалось загрузить сорта Гербария" };
   const plants = moonIds.map(id => {
@@ -3490,14 +3538,15 @@ export async function moonStart(u: any) {
 }
 
 export async function moonFinish(u: any, run: unknown, moves: unknown, claim = false) {
-  if (typeof run !== "string" || run.length !== 36) return { error: "Неизвестная партия" };
+  if (typeof run !== "string" || !/^(?:v2:)?[a-f0-9-]{36}$/.test(run)) return { error: "Неизвестная партия" };
   const receipt = "SELECT seed,reward FROM f_moon2047 WHERE user=? AND run=?";
   const args = [u.id, run];
   const [row] = await q(receipt, args);
   if (!row) return { error: "Партия уже сменилась. Зайди в игру снова." };
   if (row[1]) return { reward: row[1] };
-  const game = replay(row[0], moves);
+  const game = replay(row[0], moves, moonLineup(run) === moonOriginal);
   if (!game || (!game.done && !claim)) return { error: "Партия не завершена или запись ходов повреждена" };
+  const moonIds = moonLineup(run);
   const catalog = await strains(moonIds);
   const levels = [...new Set<number>(game.cells.filter(Boolean))];
   const plant = levels.map(n => catalog[moonIds[n-1]]).sort((a,b) => (b?.dust || 0) - (a?.dust || 0))[0];

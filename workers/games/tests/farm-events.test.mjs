@@ -291,10 +291,10 @@ test("Письмо принимается один раз за неделю, д�
   assert.deepEqual(await farm.santaLetters(1),{done:true,rows:[]});
 });
 
-import { start, move, replay, value, spawnLevel } from "../../../games/moon2047.mjs";
+import { start, move, replay, maxLevel, spawnLevel } from "../../../games/moon2047.mjs";
 
 test("2047 — слияние один раз, пустой ход, победа", () => {
-  const g = start(37);
+  const g = start(37,true);
   g.cells = [1,1,1,1,...Array(12).fill(0)];
   assert.deepEqual(move(g,0).merged, [0,1]);
   assert.deepEqual(g.cells.slice(0,2), [2,2]);
@@ -302,7 +302,7 @@ test("2047 — слияние один раз, пустой ход, победа
   assert.equal(move(g,1),false);
   assert.equal(g.moves,"0");
   move(g,2);
-  assert.equal(value(g.cells[3]),2047);
+  assert.equal(g.cells[3],11);
   assert.ok(g.done);
   assert.equal(move(g,3),false);
   assert.equal(replay(1,"x"),null);
@@ -310,24 +310,58 @@ test("2047 — слияние один раз, пустой ход, победа
 
 test("2047 — повтор входа, рост цен, проверка ходов и ровно одно семя", async t => {
   const {db,advance} = makeFarm(t);
-  const catalog = [["h987cd9ad50", "Солнечный мох", {"shape": "moss", "color": "sun", "minutes": 15, "dust": 5, "vinyl": 0.03, "thirst": 25, "bonus": null, "gen": 1, "points": 2}],
-    ["hfa0c5ce25e", "Лунный кактус", {"shape": "cactus", "color": "moss", "minutes": 25, "dust": 9, "vinyl": 0.05, "thirst": 20, "bonus": null, "gen": 2, "points": 2}],
-    ["h003c12c7e8", "Туманные колосья", {"shape": "grain", "color": "nebula", "minutes": 35, "dust": 12, "vinyl": 0.06, "thirst": 30, "bonus": null, "gen": 3, "points": 2}],
-    ["hc86f19c4c9", "Звёздные грибы", {"shape": "mushroom", "color": "berry", "minutes": 39, "dust": 13, "vinyl": 0.06, "thirst": 30, "bonus": null, "gen": 4, "points": 2}],
-    ["hcce107ad23", "Щедрые ледяные ягоды", {"shape": "berry", "color": "frost", "minutes": 60, "dust": 16, "vinyl": 0.07, "thirst": 25, "bonus": "rich", "gen": 2, "points": 2}],
-    ["hcf950ae087", "Счастливая солнечная тыква", {"shape": "pumpkin", "color": "sun", "minutes": 50, "dust": 24, "vinyl": 0.15, "thirst": 30, "bonus": "lucky", "gen": 8, "points": 2}],
-    ["h21cd6e3e0c", "Кометный звездоцвет", {"shape": "flower", "color": "crystal", "minutes": 135, "dust": 53, "vinyl": 0.22, "thirst": 55, "bonus": null, "gen": 8, "points": 5}],
-    ["h850be10327", "Кометный хрусталь", {"shape": "crystal", "color": "crystal", "minutes": 264, "dust": 99, "vinyl": 0.28, "thirst": 95, "bonus": null, "gen": 15, "points": 9}],
-    ["h055eb40c57", "Счастливый кометный кактус", {"shape": "cactus", "color": "crystal", "minutes": 187, "dust": 119, "vinyl": 0.28, "thirst": 85, "bonus": "lucky", "gen": 17, "points": 6}],
-    ["he470a5f416", "Огненные колосья", {"shape": "grain", "color": "ember", "minutes": 25, "dust": 137, "vinyl": 0.13, "thirst": 55, "bonus": null, "gen": 37, "points": 2}],
-    ["h82cd56219e", "Огненный звездоцвет", {"shape": "flower", "color": "ember", "minutes": 23, "dust": 192, "vinyl": 0.13, "thirst": 50, "bonus": null, "gen": 38, "points": 2}]];
+  const catalog = [
+    ["h987cd9ad50", "Солнечный мох", {"shape": "moss", "color": "sun", "minutes": 15, "dust": 5, "vinyl": 0.03, "thirst": 25, "bonus": null, "gen": 1, "points": 2}],
+    ["h6136abde1a", "Лунный хрусталь", {"shape": "crystal", "color": "moss", "minutes": 30, "dust": 10, "vinyl": 0.07, "thirst": 20, "bonus": null, "gen": 1, "points": 2}],
+    ["h2b4e3c96c4", "Кометные ягоды", {"shape": "berry", "color": "crystal", "minutes": 110, "dust": 20, "vinyl": 0.12, "thirst": 45, "bonus": null, "gen": 3, "points": 4}],
+    ["hb65538f333", "Кометные грибы", {"shape": "mushroom", "color": "crystal", "minutes": 82, "dust": 40, "vinyl": 0.15, "thirst": 45, "bonus": null, "gen": 12, "points": 3}],
+    ["h7bfde63465", "Щедрые туманные колосья", {"shape": "grain", "color": "nebula", "minutes": 27, "dust": 80, "vinyl": 0.13, "thirst": 35, "bonus": "rich", "gen": 29, "points": 2}],
+    ["hdfa3dc76ea", "Счастливая кометная тыква", {"shape": "pumpkin", "color": "crystal", "minutes": 260, "dust": 160, "vinyl": 0.27, "thirst": 80, "bonus": "lucky", "gen": 17, "points": 9}],
+    ["h6c61c3101c", "Щедрые сияющие грибы", {"shape": "mushroom", "color": "aurora", "minutes": 42, "dust": 320, "vinyl": 0.25, "thirst": 140, "bonus": "rich", "gen": 58, "points": 2}],
+    ["h79fc62caa7", "Сияющий звездоцвет", {"shape": "flower", "color": "aurora", "minutes": 25, "dust": 637, "vinyl": 0.16, "thirst": 80, "bonus": null, "gen": 63, "points": 2}],
+    ["h7d8b5f056c", "Огненный кактус", {"shape": "cactus", "color": "ember", "minutes": 46, "dust": 1274, "vinyl": 0.5, "thirst": 240, "bonus": null, "gen": 70, "points": 2}],
+    ["h1adbf21e8d", "Щедрый солнечный кактус", {"shape": "cactus", "color": "sun", "minutes": 26, "dust": 2552, "vinyl": 0.39, "thirst": 175, "bonus": "rich", "gen": 86, "points": 2}],
+    ["h755f83c795", "Щедрый огненный хрусталь", {"shape": "crystal", "color": "ember", "minutes": 20, "dust": 5104, "vinyl": 0.27, "thirst": 155, "bonus": "rich", "gen": 78, "points": 2}],
+    ["h4a714ffca9", "Счастливый солнечный хрусталь", {"shape": "crystal", "color": "sun", "minutes": 42, "dust": 10194, "vinyl": 0.12, "thirst": 35, "bonus": "lucky", "gen": 23, "points": 2}],
+    ["h46823490bc", "Щедрая кометная тыква", {"shape": "pumpkin", "color": "crystal", "minutes": 37, "dust": 20376, "vinyl": 0.44, "thirst": 240, "bonus": "rich", "gen": 95, "points": 2}],
+    ["h2d465e12d6", "Щедрый огненный хрусталь", {"shape": "crystal", "color": "ember", "minutes": 15, "dust": 40449, "vinyl": 0.5, "thirst": 240, "bonus": "rich", "gen": 93, "points": 2}],
+    ["h1cd1aea8ef", "Звёздные колосья", {"shape": "grain", "color": "berry", "minutes": 7, "dust": 80716, "vinyl": 0.5, "thirst": 235, "bonus": null, "gen": 114, "points": 2}],
+    ["hca8f662908", "Дождевой огненный звездоцвет", {"shape": "flower", "color": "ember", "minutes": 17, "dust": 162010, "vinyl": 0.5, "thirst": 195, "bonus": "rain", "gen": 118, "points": 2}],
+    ["h10b91be32c", "Огненный кактус", {"shape": "cactus", "color": "ember", "minutes": 9, "dust": 322196, "vinyl": 0.45, "thirst": 240, "bonus": null, "gen": 115, "points": 2}],
+    ["h5a903cd849", "Щедрые солнечные колосья", {"shape": "grain", "color": "sun", "minutes": 7, "dust": 640179, "vinyl": 0.44, "thirst": 240, "bonus": "rich", "gen": 142, "points": 2}],
+    ["h22cfa46668", "Щедрый кометный хрусталь", {"shape": "crystal", "color": "crystal", "minutes": 21, "dust": 1270906, "vinyl": 0.37, "thirst": 200, "bonus": "rich", "gen": 154, "points": 2}],
+    ["hbb618f1d4d", "Щедрые полуночные ягоды", {"shape": "berry", "color": "night", "minutes": 9, "dust": 2240798, "vinyl": 0.43, "thirst": 210, "bonus": "rich", "gen": 156, "points": 2}],
+    ["ha45b51c00a", "Стойкий полуночный мох", {"shape": "moss", "color": "night", "minutes": 10, "dust": 3909823, "vinyl": 0.32, "thirst": 175, "bonus": "hardy", "gen": 166, "points": 2}],
+    ["hb5e9dab5ea", "Щедрые полуночные ягоды", {"shape": "berry", "color": "night", "minutes": 7, "dust": 6815406, "vinyl": 0.5, "thirst": 230, "bonus": "rich", "gen": 166, "points": 2}],
+    ["h7d4bc5feee", "Полуночные грибы", {"shape": "mushroom", "color": "night", "minutes": 6, "dust": 11876084, "vinyl": 0.5, "thirst": 240, "bonus": null, "gen": 174, "points": 2}],
+    ["h310b8c3ace", "Стойкий кометный звездоцвет", {"shape": "flower", "color": "crystal", "minutes": 5, "dust": 20665044, "vinyl": 0.5, "thirst": 240, "bonus": "hardy", "gen": 181, "points": 2}],
+    ["h9bbe5c0436", "Щедрые туманные колосья", {"shape": "grain", "color": "nebula", "minutes": 49, "dust": 35648485, "vinyl": 0.33, "thirst": 100, "bonus": "rich", "gen": 226, "points": 2}],
+    ["h14b65c04fd", "Щедрый туманный мох", {"shape": "moss", "color": "nebula", "minutes": 11, "dust": 60953133, "vinyl": 0.48, "thirst": 160, "bonus": "rich", "gen": 225, "points": 2}],
+    ["h2837729c95", "Щедрый сияющий звездоцвет", {"shape": "flower", "color": "aurora", "minutes": 6, "dust": 104038685, "vinyl": 0.5, "thirst": 240, "bonus": "rich", "gen": 194, "points": 2}],
+    ["h84cbeaab96", "Полуночные ягоды", {"shape": "berry", "color": "night", "minutes": 8, "dust": 178108007, "vinyl": 0.5, "thirst": 240, "bonus": null, "gen": 223, "points": 2}],
+    ["hb19efa3939", "Ледяной хрусталь", {"shape": "crystal", "color": "frost", "minutes": 6, "dust": 306806072, "vinyl": 0.5, "thirst": 240, "bonus": null, "gen": 208, "points": 2}],
+    ["h9d622e31d5", "Щедрый солнечный кактус", {"shape": "cactus", "color": "sun", "minutes": 7, "dust": 527400739, "vinyl": 0.5, "thirst": 240, "bonus": "rich", "gen": 219, "points": 2}],
+    ["h3024149fe2", "Плодовитый солнечный хрусталь", {"shape": "crystal", "color": "sun", "minutes": 7, "dust": 910792587, "vinyl": 0.5, "thirst": 240, "bonus": "seedy", "gen": 216, "points": 2}],
+    ["h50f99a1624", "Кометный мох", {"shape": "moss", "color": "crystal", "minutes": 120, "dust": 1566439905, "vinyl": 0.47, "thirst": 170, "bonus": null, "gen": 230, "points": 4}],
+    ["h29960ee6f1", "Полуночный звездоцвет", {"shape": "flower", "color": "night", "minutes": 7, "dust": 2694899170, "vinyl": 0.48, "thirst": 220, "bonus": null, "gen": 230, "points": 2}],
+    ["h259ba3c3de", "Щедрая звёздная тыква", {"shape": "pumpkin", "color": "berry", "minutes": 7, "dust": 4666558311, "vinyl": 0.47, "thirst": 225, "bonus": "rich", "gen": 239, "points": 2}],
+    ["hfadc0e0a36", "Звёздные грибы", {"shape": "mushroom", "color": "berry", "minutes": 6, "dust": 8064364837, "vinyl": 0.5, "thirst": 210, "bonus": null, "gen": 246, "points": 2}],
+    ["hb851021be2", "Звёздный хрусталь", {"shape": "crystal", "color": "berry", "minutes": 8, "dust": 14088006813, "vinyl": 0.5, "thirst": 205, "bonus": null, "gen": 252, "points": 2}],
+    ["h3746763458", "Щедрые звёздные ягоды", {"shape": "berry", "color": "berry", "minutes": 7, "dust": 23505573661, "vinyl": 0.46, "thirst": 210, "bonus": "rich", "gen": 253, "points": 2}],
+    ["hf9becb2bd0", "Щедрый звёздный хрусталь", {"shape": "crystal", "color": "berry", "minutes": 10, "dust": 41838570847, "vinyl": 0.46, "thirst": 240, "bonus": "rich", "gen": 257, "points": 2}],
+    ["h1eb7fbf232", "Щедрый туманный кактус", {"shape": "cactus", "color": "nebula", "minutes": 10, "dust": 74323143471, "vinyl": 0.5, "thirst": 240, "bonus": "rich", "gen": 262, "points": 2}],
+  ];
   const insert = db.prepare("INSERT INTO f_strains (id,name,genes,created) VALUES (?,?,?,?)");
   for (const [id,name,genes] of catalog) insert.run(id,name,JSON.stringify(genes),START);
   const s = await farm.moonStart(player);
   assert.deepEqual(s.plants.map(p => p.id),catalog.map(r => r[0]));
   assert.deepEqual(await farm.moonStart(player),s);
-  assert.equal(s.plants.length,11);
-  assert.deepEqual(s.plants.map(p=>p.dust),[5,9,12,13,16,24,53,99,119,137,192]);
+  assert.equal(s.plants.length,maxLevel);
+  assert.deepEqual(s.plants.slice(0,11).map(p=>p.dust),[5, 10, 20, 40, 80, 160, 320, 637, 1274, 2552, 5104]);
+  for (let i=1;i<s.plants.length;i++) {
+    const sum=2*s.plants[i-1].dust;
+    assert.ok(Math.abs(s.plants[i].dust-sum)/sum < (i<11 ? .005 : i<19 ? .01 : .17));
+  }
   const g = start(s.seed);
   assert.ok((await farm.moonFinish(player,s.run,"")).error);
   while (!g.done) {
@@ -345,7 +379,7 @@ test("2047 — повтор входа, рост цен, проверка ход
   assert.equal(rows.length,1);
   const id = rows[0].strain;
   assert.equal(id,s.plants[g.peak-1].id);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM f_strains").get().n,13);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM f_strains").get().n,2+maxLevel);
   assert.equal((await farm.strains([id]))[id].name,answers[0].reward);
   const second = await farm.moonStart(player);
   assert.notEqual(second.run,s.run);
@@ -443,4 +477,63 @@ test("Мифическое блюдо тратится только при во�
     await farm.dgFinish(player,r.run,0,false,false,revived);
     assert.equal((await farm.dgState(player)).pack.length,revived?0:1);
   }
+});
+
+test("2047 — прежняя партия сохраняет цену и награду до следующего старта", async t => {
+  const {db}=makeFarm(t);
+  const run=crypto.randomUUID();
+  db.prepare("INSERT INTO f_moon2047(user,run,seed) VALUES (?,?,2047)").run(player.id,run);
+  const old = [["h003c12c7e8", "Туманные колосья", {"shape": "grain", "color": "nebula", "minutes": 35, "dust": 12, "vinyl": 0.06, "thirst": 30, "bonus": null, "gen": 3, "points": 2}],
+    ["h055eb40c57", "Счастливый кометный кактус", {"shape": "cactus", "color": "crystal", "minutes": 187, "dust": 119, "vinyl": 0.28, "thirst": 85, "bonus": "lucky", "gen": 17, "points": 6}],
+    ["h21cd6e3e0c", "Кометный звездоцвет", {"shape": "flower", "color": "crystal", "minutes": 135, "dust": 53, "vinyl": 0.22, "thirst": 55, "bonus": null, "gen": 8, "points": 5}],
+    ["h82cd56219e", "Огненный звездоцвет", {"shape": "flower", "color": "ember", "minutes": 23, "dust": 192, "vinyl": 0.13, "thirst": 50, "bonus": null, "gen": 38, "points": 2}],
+    ["h850be10327", "Кометный хрусталь", {"shape": "crystal", "color": "crystal", "minutes": 264, "dust": 99, "vinyl": 0.28, "thirst": 95, "bonus": null, "gen": 15, "points": 9}],
+    ["h987cd9ad50", "Солнечный мох", {"shape": "moss", "color": "sun", "minutes": 15, "dust": 5, "vinyl": 0.03, "thirst": 25, "bonus": null, "gen": 1, "points": 2}],
+    ["hc86f19c4c9", "Звёздные грибы", {"shape": "mushroom", "color": "berry", "minutes": 39, "dust": 13, "vinyl": 0.06, "thirst": 30, "bonus": null, "gen": 4, "points": 2}],
+    ["hcce107ad23", "Щедрые ледяные ягоды", {"shape": "berry", "color": "frost", "minutes": 60, "dust": 16, "vinyl": 0.07, "thirst": 25, "bonus": "rich", "gen": 2, "points": 2}],
+    ["hcf950ae087", "Счастливая солнечная тыква", {"shape": "pumpkin", "color": "sun", "minutes": 50, "dust": 24, "vinyl": 0.15, "thirst": 30, "bonus": "lucky", "gen": 8, "points": 2}],
+    ["he470a5f416", "Огненные колосья", {"shape": "grain", "color": "ember", "minutes": 25, "dust": 137, "vinyl": 0.13, "thirst": 55, "bonus": null, "gen": 37, "points": 2}],
+    ["hfa0c5ce25e", "Лунный кактус", {"shape": "cactus", "color": "moss", "minutes": 25, "dust": 9, "vinyl": 0.05, "thirst": 20, "bonus": null, "gen": 2, "points": 2}]];
+  for (const [id,name,genes] of old) db.prepare("INSERT INTO f_strains VALUES (?,?,?,?)").run(id,name,JSON.stringify(genes),START);
+  const original=await farm.moonStart(player);
+  assert.equal(original.run,run);
+  assert.deepEqual(original.plants.map(p=>p.dust),[5,9,12,13,16,24,53,99,119,137,192]);
+  const g=start(original.seed);
+  while(g.peak<2) assert.ok([0,1,2,3].some(i=>move(g,i)));
+  const result=await farm.moonFinish(player,run,g.moves,true);
+  assert.equal(result.reward,"Лунный кактус");
+  assert.equal(db.prepare("SELECT count FROM f_inv WHERE user=? AND strain='hfa0c5ce25e'").get(player.id).count,1);
+});
+
+test("2047 — при первом 5104 поле расширяется, старые клетки остаются в центре",()=>{
+  for (const dir of [0,1,2,3]) {
+    const g=start(2047);
+    g.cells=[10,10,2,0,10,0,0,0,...Array(8).fill(0)];
+    const {beforeExpansion}=move(g,dir);
+    assert.equal(g.size,6);
+    assert.equal(g.done,false);
+    assert.equal(g.cells.length,36);
+    const expected=Array(36).fill(0);
+    beforeExpansion.forEach((v,i)=>{expected[(1+(i>>2))*6+1+i%4]=v;});
+    assert.equal(expected[g.born],0);
+    expected[g.born]=g.cells[g.born];
+    assert.deepEqual(g.cells,expected);
+    g.cells.fill(0);
+    g.cells[30]=g.cells[35]=11;
+    assert.equal(move(g,2).beforeExpansion,null);
+    assert.equal(g.cells[35],12);
+    assert.equal(g.done,false);
+  }
+});
+
+test("2047 — на 6×6 партия завершается, только когда больше нет ходов",()=>{
+  const g=start(77);
+  g.size=6;
+  g.peak=11;
+  g.cells=Array.from({length:36},(_,i)=>4+((i+Math.floor(i/6))%2));
+  g.cells[0]=11;
+  g.cells.splice(30,6,4,5,4,5,4,0);
+  assert.ok(move(g,2));
+  assert.ok(g.done);
+  assert.equal(move(g,0),false);
 });

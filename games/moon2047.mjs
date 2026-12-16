@@ -1,7 +1,6 @@
 // Одинаковые правила в Telegram и при проверке партии в Worker.
-// Уровень n даёт 2^n − 1. После хода появляется одно растение.
-export const goal = 11;
-export const value = n => 2 ** n - 1;
+export const expandAt = 11;
+export const maxLevel = 36 + 3; // 36 клеток, самый высокий выпадающий уровень — третий.
 
 export function spawnLevel(peak, roll) {
   if (peak >= 6 && roll < .05) return 3;
@@ -15,58 +14,94 @@ function sow(game) {
   x ^= x >>> 17;
   x ^= x << 5;
   game.seed = x >>> 0;
-  const slots = [];
-  game.cells.forEach((n,i) => { if (!n) slots.push(i); });
-  game.born = slots[game.seed % slots.length];
-  game.cells[game.born] = spawnLevel(game.peak, game.seed / 4294967296);
+  let empty = 0;
+  for (const n of game.cells) if (!n) empty++;
+  let slot = game.seed % empty;
+  for (let i=0; i<game.cells.length; i++) {
+    if (!game.cells[i] && slot-- === 0) {
+      game.born=i;
+      game.cells[i]=spawnLevel(game.peak,game.seed / 4294967296);
+      return;
+    }
+  }
 }
 
-export function start(seed) {
-  const game = { cells: Array(16).fill(0), seed, peak: 1, moves: "", done: false };
+export function start(seed, legacy=false) {
+  const game = { cells: Array(16).fill(0), size:4, legacy, seed, peak:1, moves:"", done:false };
   sow(game);
   sow(game);
   return game;
 }
 
-const lines = [0,1,2,3].map(dir => Array.from({length:4}, (_,r) =>
-  Array.from({length:4}, (_,k) => {
-    const p = dir < 2 ? k : 3-k;
-    return dir % 2 ? p*4+r : r*4+p;
-  }))); // влево, вверх, вправо, вниз
+function lines(size) {
+  return [0,1,2,3].map(dir => Array.from({length:size}, (_,r) =>
+    Array.from({length:size}, (_,k) => {
+      const p = dir < 2 ? k : size-1-k;
+      return dir % 2 ? p*size+r : r*size+p;
+    })));
+}
+const boards = {4:lines(4), 6:lines(6)};
 
-export function move(game, dir) {
-  if (game.done || !lines[dir]) return false;
-  const a = game.cells, next = Array(16).fill(0), travel = [], merged = [];
-  for (const line of lines[dir]) {
-    let j = 0;
-    const src = line.filter(i => a[i]);
-    for (let k=0; k<src.length; k++) {
-      const from = src[k], to = line[j++];
-      next[to] = a[from];
-      travel.push([from,to]);
-      if (a[from] === a[src[k+1]]) {
-        next[to]++;
-        travel.push([src[++k],to]);
-        merged.push(to);
+// При проверке длинной записи не создаём объекты для анимации каждого хода.
+function shift(game, dir, scratch) {
+  const lines = boards[game.size][dir];
+  if (game.done || !lines) return false;
+  const a=game.cells, next=scratch || Array(a.length);
+  next.fill(0);
+  const step=scratch ? null : {travel:[],merged:[],beforeExpansion:null};
+  let changed=false, peak=game.peak;
+  for (const line of lines) {
+    let j=0, pending=0;
+    for (const from of line) {
+      const n=a[from];
+      if (!n) continue;
+      const merge=pending===n;
+      const to=merge ? line[j-1] : line[j++];
+      next[to]=merge ? n+1 : n;
+      pending=merge ? 0 : n;
+      if (from!==to) changed=true;
+      if (next[to]>peak) peak=next[to];
+      if (step) {
+        step.travel.push([from,to]);
+        if (merge) step.merged.push(to);
       }
     }
   }
-  if (a.every((n,i) => n === next[i])) return false;
-  game.cells = next;
-  game.moves += dir;
-  game.peak = Math.max(...next);
-  game.born = -1;
-  if (game.peak < goal) sow(game);
-  game.done = game.peak === goal || next.every((n,i) =>
-    n && (i%4 === 3 || n !== next[i+1]) && n !== next[i+4]);
-  return { travel, merged };
+  if (!changed) return false;
+  game.cells=next;
+  game.peak=peak;
+  game.born=-1;
+  if (game.size===4 && peak>=expandAt) {
+    if (game.legacy) {
+      game.done=true;
+      return step || true;
+    }
+    if (step) step.beforeExpansion=next;
+    game.size=6;
+    game.cells=Array(36).fill(0);
+    next.forEach((n,i)=>{game.cells[(1+(i>>2))*6+1+i%4]=n;});
+  }
+  sow(game);
+  const size=game.size;
+  game.done=game.cells.every((n,i,cells)=>n && (i%size===size-1 || n!==cells[i+1]) && n!==cells[i+size]);
+  return step || true;
 }
 
-export function replay(seed, moves) {
-  // При 1024 единицах и отсутствии 11-го уровня игра ещё возможна,
-  // но ёмкость поля без победы не превышает 16 × 512.
-  if (typeof moves !== "string" || moves.length > 8192 || /[^0-3]/.test(moves)) return null;
-  const game = start(seed);
-  for (const dir of moves) if (!move(game, Number(dir))) return null;
+export function move(game,dir) {
+  const step=shift(game,dir,null);
+  if (step) game.moves+=dir;
+  return step;
+}
+
+export function replay(seed,moves,legacy=false) {
+  if (typeof moves!=="string" || (legacy && moves.length>8192)) return null;
+  const game=start(seed,legacy);
+  let scratch=Array(16);
+  for (let i=0;i<moves.length;i++) {
+    const prev=game.cells;
+    if (!shift(game,moves.charCodeAt(i)-48,scratch)) return null;
+    scratch=prev.length===game.cells.length ? prev : Array(36);
+  }
+  game.moves=moves;
   return game;
 }

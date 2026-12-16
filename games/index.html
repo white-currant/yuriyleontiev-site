@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612161750";
+    var BUILD = "202612161858";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -1255,6 +1255,13 @@
   #moon-board div { min-width:0; min-height:0; position:relative; border-radius:9px; background:#2b2b49; box-shadow:inset 0 2px #22223c }
   #moon-board span { position:absolute; inset:0; border-radius:inherit; display:flex; flex-direction:column; align-items:center; justify-content:center; background:linear-gradient(155deg,#ffffff12,transparent),var(--soil); box-shadow:inset 0 2px #ffffff25,inset 0 -3px #0003; font:bold clamp(14px,4vw,20px)/1.2 var(--mono); color:#fff7dc; text-shadow:0 2px #0006 }
   #moon-board canvas { height:64%; margin-bottom:2%; filter:drop-shadow(0 3px 0 #0003) }
+  #moon-board.wide { --gap:1.55%; padding:1.7%; grid-template-columns:repeat(6,1fr); grid-template-rows:repeat(6,1fr) }
+  #moon-board.wide div { border-radius:6px }
+  #moon-board.wide span { font-size:clamp(10px,3.2vw,15px) }
+  #moon-board.wide span.long { font-size:clamp(9px,2.8vw,13px); letter-spacing:-.05em }
+  #moon-board.wide canvas { height:58% }
+  #moon-seed b.long { font-size:clamp(18px,5.5vw,26px) }
+  #moon-seed:has(b.long) strong { font-size:clamp(13px,3.7vw,16px) }
   #moon-path { display:flex; margin:15px 0 10px; align-items:end }
   #moon-path canvas { width:9.09%; opacity:.33; filter:grayscale(.75); border-bottom:2px solid #393253; padding-bottom:5px }
   #moon-path canvas.lit { opacity:1; filter:none; border-color:#ffca71 }
@@ -10184,9 +10191,9 @@
   (function () {
     const board = $("moon-board"), path = $("moon-path"), seed = $("moon-seed");
     const status = $("moon-status"), action = $("moon-action");
-    const soil = ["#21544d","#77502e","#743454","#52357b","#276759","#8c3c37","#355e87","#38428a","#9b5928","#732d71","#a03a52"];
+    const soil = ["#21544d","#77502e","#743454","#52357b","#276759","#8c3c37","#355e87","#38428a","#9b5928","#732d71","#a03a52","#347864","#754d8c","#8a512d","#455c9c","#724754","#40797b","#9b474b","#564fb1"];
     const active = () => document.body.dataset.screen === "moon";
-    let game, session, rules, gesture, epoch = 0;
+    let game, session, rules, gesture, expanding=false, epoch = 0;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
     const sky=$("moon-sky"), ctx=sky.getContext("2d"), randomStar=rng(47);
@@ -10220,13 +10227,61 @@
     function save() {
       try { localStorage.setItem("moon2047:"+session.run,game.moves); } catch (_) {}
     }
-    function render(step) {
+    async function expandField(step) {
+      const current=game;
+      expanding=true;
+      gesture=null;
+      render(step,step.beforeExpansion);
+      await new Promise(resolve=>setTimeout(resolve,185));
+      if (game!==current || !active()) return;
+      const old=Array.from(board.children,c=>c.getBoundingClientRect());
+      render();
+      const rects=Array.from(board.children,c=>c.getBoundingClientRect());
+      const light=board.animate([
+        {boxShadow:"0 0 0 0 #ffcd7500"},
+        {boxShadow:"0 0 38px 4px #ffcd7566",borderColor:"#ffdf90",offset:.45},
+        {boxShadow:"0 0 0 0 #ffcd7500"}
+      ],{duration:850,easing:"ease-in-out"});
+      Array.from(board.children).forEach((cell,i)=>{
+        const x=i%6,y=Math.floor(i/6), r=rects[i];
+        if(x>0 && x<5 && y>0 && y<5){
+          const a=old[(y-1)*4+x-1];
+          const dx=a.left-r.left+(a.width-r.width)/2,dy=a.top-r.top+(a.height-r.height)/2;
+          cell.animate([
+            {transform:"translate("+dx+"px,"+dy+"px) scale("+a.width/r.width+")"},
+            {transform:"none"}
+          ],{duration:520,easing:"cubic-bezier(.25,.7,.22,1)"});
+        } else {
+          const delay=180+Math.abs(Math.abs(x-2.5)-Math.abs(y-2.5))*65;
+          cell.animate([
+            {opacity:0,transform:"scale(.15)",backgroundColor:"#ffdc95"},
+            {opacity:1,transform:"scale(1.06)",backgroundColor:"#685781",offset:.68},
+            {opacity:1,transform:"scale(1)",backgroundColor:"#2b2b49"}
+          ],{delay,duration:440,fill:"backwards",easing:"ease-out"});
+        }
+        if(i===game.born && cell.firstElementChild) cell.firstElementChild.animate(
+          [{opacity:0,transform:"scale(.2)"},{opacity:1,transform:"scale(1)"}],
+          {delay:525,duration:220,fill:"backwards"});
+      });
+      await light.finished.catch(()=>{});
+      if(game===current) expanding=false;
+    }
+
+    function render(step, cells=game.cells) {
+      const size=cells.length===36 ? 6 : 4;
+      board.classList.toggle("wide",size===6);
+      board.setAttribute("aria-label","Поле "+size+" на "+size);
       const peak = game.peak, plant = session.plants[peak-1];
       seed.querySelector("strong").textContent = plant.name;
-      seed.querySelector("b").textContent = String(plant.dust);
-      seed.querySelector("b").title = "За один плод";
+      seed.querySelector("b").textContent = formatGameNumber(plant.dust);
+      seed.querySelector("b").classList.toggle("long",plant.dust>=10000);
+      seed.querySelector("b").title = plant.dust+" пыли за один плод";
       bookIcon(seed.firstElementChild,plant);
-      Array.from(path.children).forEach((cv,i) => cv.classList.toggle("lit",i<peak));
+      const first=Math.max(0,Math.min(peak-6,session.plants.length-11));
+      Array.from(path.children).forEach((cv,i)=>{
+        cv.hidden=i<first || i>=first+11;
+        cv.classList.toggle("lit",i<peak);
+      });
       const prev = Array.from(board.children, cell => cell.firstElementChild);
       const rects = step && !reduced.matches ? Array.from(board.children,c=>c.getBoundingClientRect()) : [];
       const motion = { duration:180, easing:"cubic-bezier(.3,.08,.28,1)" };
@@ -10235,7 +10290,7 @@
         const [front, rear] = step.travel.filter(pair => pair[1] === i).map(pair => pair[0]);
         const a=rects[front], b=rects[rear];
         const distance=Math.hypot(a.left-b.left,a.top-b.top);
-        const contact=Math.max(0,1-(front%4===rear%4 ? a.height : a.width)/distance);
+        const contact=Math.max(0,1-(front%size===rear%size ? a.height : a.width)/distance);
         function swap(node, before) {
           node.animate([
             {opacity:before,offset:0}, {opacity:before,offset:contact},
@@ -10274,14 +10329,17 @@
         };
       }
       board.replaceChildren();
-      game.cells.forEach((n,i) => {
+      cells.forEach((n,i) => {
         const cell = el("div");
         board.appendChild(cell);
         if (!n) return;
         const tile = el("span"), cv = el("canvas");
         bookIcon(cv,session.plants[n-1]);
-        tile.append(cv,String(session.plants[n-1].dust));
-        tile.style.setProperty("--soil",soil[n-1]);
+        const item=session.plants[n-1], label=formatGameNumber(item.dust);
+        tile.append(cv,label);
+        tile.title=item.name+" · ✦ "+item.dust;
+        tile.classList.toggle("long",label.length>=6);
+        tile.style.setProperty("--soil",soil[(n-1)%soil.length]);
         cell.appendChild(tile);
         if (!step || reduced.matches) return;
         const from = step.travel.find(pair => pair[1] === i);
@@ -10315,25 +10373,27 @@
           toast("В инвентаре фермы +1 семечко «"+res.reward+"». Флажок на 5 минут.");
           return;
         }
-        message((game.peak===rules.goal?"Победа!":"Ходов больше нет.")+" В инвентаре фермы +1 семечко «"+res.reward+"».","Ещё партия",open);
+        message((game.legacy && game.peak===rules.expandAt?"Победа!":"Ходов больше нет.")+" В инвентаре фермы +1 семечко «"+res.reward+"».","Ещё партия",open);
       } catch (e) {
         if (current===epoch && active()) message("Награда не подтверждена. "+e.message,"Проверить снова",()=>finish(claim));
       }
     }
     async function open() {
       const current=++epoch;
-      game=null; gesture=null; claimButton.disabled=true;
+      game=null; gesture=null; expanding=false; claimButton.disabled=true;
       show("moon");
       $("moon-content").hidden=true;
       message("Готовим грядки…");
       try {
-        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=2"),readGame("/api/farm/moon-start")]);
+        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=3"),readGame("/api/farm/moon-start")]);
         if (current!==epoch || !active()) return;
         if (!data.run) throw new Error(data.error || "Не удалось начать игру");
         session=data; rules=engine;
         let saved="";
         try { saved=localStorage.getItem("moon2047:"+data.run) || ""; } catch (_) {}
-        game=rules.replay(data.seed,saved) || rules.start(data.seed);
+        const legacy=data.plants.length===rules.expandAt;
+        game=rules.replay(data.seed,saved,legacy);
+        if (!game) throw new Error("Не удалось восстановить запись партии.");
         path.replaceChildren();
         data.plants.forEach((s,i) => {
           const cv=el("canvas");
@@ -10350,12 +10410,13 @@
       }
     }
     function swipe(dir) {
-      if (!active() || !game || game.done || claimButton.disabled) return;
+      if (!active() || !game || expanding || game.done || claimButton.disabled) return;
       const step=rules.move(game,dir);
       if (!step) return;
       save();
       if (step.merged.length) haptic("light");
-      render(step);
+      if (step.beforeExpansion && !reduced.matches) expandField(step);
+      else render(step);
     }
     board.onpointerdown=e=>{
       if (!e.isPrimary || e.button!==0) return;
