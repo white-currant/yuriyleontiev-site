@@ -41,6 +41,7 @@ const RANKS: [number, string][] = [[0, "Ученик звёзд"], [30, "Лов�
   [5000, "Верховный маг"], [12000, "Звёздный оракул"], [25000, "Хранитель галактики"], [50000, "Творец звёзд"]];
 
 import * as farm from "./farm";
+import { backupPage } from "./backup";
 import * as planets from "./planets";
 
 let DB: any = null;     // привязка D1 (env.DB)
@@ -531,6 +532,7 @@ async function handle(req: Request, env: any): Promise<Response> {
   if (url.pathname.startsWith("/bot/")) {
     const key = ENV.GAMES_KEY;
     if (!key || req.headers.get("x-games-key") !== key) return json({ error: "key" }, 403);
+    if (req.method === "GET" && url.pathname === "/bot/backup") return backupPage(url, q, json);
     if (url.pathname === "/bot/moon-results") {
       if (req.method === "GET") return json({rows: await q(
         "SELECT run,user,peak,moves,strain,reward,dust,done,at FROM f_moon_outbox ORDER BY rowid LIMIT 80")});
