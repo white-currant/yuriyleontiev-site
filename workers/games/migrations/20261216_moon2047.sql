@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS f_moon2047 (
+  user INTEGER PRIMARY KEY,
+  run TEXT NOT NULL,
+  seed INTEGER NOT NULL,
+  reward TEXT
+);

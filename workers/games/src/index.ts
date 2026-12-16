@@ -466,7 +466,7 @@ function firstPlayAt(ev: any[][], slices: any[][], from: number, until: number) 
   return first < until ? first : 0;
 }
 
-const FARM_ACTIONS = new Set(["plant", "water", "harvest", "harvest-pack", "dig", "fill", "fertilize", "gemdust", "crater", "coal"]
+const FARM_ACTIONS = new Set(["moon-start", "moon-finish", "plant", "water", "harvest", "harvest-pack", "dig", "fill", "fertilize", "gemdust", "crater", "coal"]
   .map((action) => "/api/farm/" + action));
 const FARM_PAUSE_ALLOWED = new Set(["/api/farm", "/api/farm/storage", ...FARM_ACTIONS, ...["sell", "seed-dust", "chest", "leave"].map((action) => "/api/farm/" + action)]);
 const FARM_ACTION_COST = 400; // Быстрая серия разрешена, постоянный поток ограничен по аккаунту.
@@ -763,6 +763,8 @@ async function handle(req: Request, env: any): Promise<Response> {
     }
     case "/api/farm/herbarium": return json(await farm.herbarium(body || {}, await hiddenIds()));
     case "/api/dg": return json(await farm.dgState(user));
+    case "/api/farm/moon-start": return json(await farm.moonStart(user));
+    case "/api/farm/moon-finish": return json(await farm.moonFinish(user, body?.run, body?.moves, body?.claim === true));
     case "/api/dg/pack": return json(await farm.dgPack(user, String(body.item || "").slice(0, 80), body.slot == null ? -1 : Number(body.slot)));
     case "/api/dg/start": return json(await farm.dgStart(user, String(body.size || "")));
     case "/api/dg/finish": return json(await farm.dgFinish(user, String(body.run || "").slice(0, 32), Number(body.bones) || 0, !!body.dead, !!body.left, !!body.revived));

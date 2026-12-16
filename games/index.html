@@ -11,8 +11,9 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612141249";
+    var BUILD = "202612161729";
     function check() {
+      if (document.body && document.body.dataset.screen === "moon") return;
       try {
         fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (v) {
           v = (v || "").trim();
@@ -1220,6 +1221,59 @@
   .book .bbtn { width: 46px; height: 38px; font-size: 26px; line-height: 1; font-weight: 700; color: #3b2614; background: rgba(120, 80, 30, .16); padding-bottom: 4px; }
   .book .bbtn[disabled] { opacity: .3; }
   .book .bnum { font-size: 13px; font-weight: 700; color: #7a5c38; min-width: 56px; text-align: center; }
+  body[data-screen="moon"] { position:fixed; inset:0; overflow:hidden; overscroll-behavior:none; touch-action:none; background-color:#080d1e; background-image:radial-gradient(ellipse at 80% 26%,#26254a55,transparent 56%),linear-gradient(#080d1e,#15132f 70%,#0c1022) }
+  html:has(body[data-screen="moon"]) { height:100%; background-color:#080d1e; overflow:hidden; overscroll-behavior:none }
+  body[data-screen="moon"] .attractor { display:none }
+  body[data-screen="moon"] main { padding:0; height:100dvh; overflow:hidden }
+  #moon { --safe:max(var(--top),env(safe-area-inset-top)); --bottom: max(2dvh,env(safe-area-inset-bottom));
+    height:100%; width:min(89vw,456px,calc(100dvh - var(--safe) - var(--bottom) - 214px));
+    padding:var(--safe) 0 var(--bottom); margin:auto; display:flex; flex-direction:column;
+    color:#fff2d8; user-select:none; -webkit-user-select:none; isolation:isolate; -webkit-touch-callout:none }
+  #moon canvas { image-rendering:pixelated }
+  #moon header { text-align:left; flex:1; display:flex; flex-direction:column; justify-content:space-between; min-height:104px }
+  #moon-sky { width:110%; height:115%; position:fixed; inset:-6% auto auto -5%; z-index:-1; pointer-events:none; image-rendering:auto }
+  @media(prefers-reduced-motion:no-preference) {
+    #moon-sky { animation:moon-drift 50s ease-in-out infinite alternate }
+    @keyframes moon-drift { to {transform:translate3d(3%,-5%,0)} }
+  }
+  .moon-nav { display:flex; align-items:center; justify-content:space-between; gap:4px; padding-top:4px }
+  #moon-claim { min-height:44px; padding:0 12px; border-radius:12px; color:#ffe2a4; background:#ffc46116; border:1px solid #ffce7840; font-size:clamp(12px,3.6vw,15px); font-weight:650 }
+  #moon-claim:active { background:#ffc46133 }
+  #moon-claim:disabled { opacity:.45 }
+  #moon-exit { align-self:flex-start; min-height:40px; color:#c3c6e0; font-size:15px; font-weight:600 }
+  #moon h1 { margin:0; display:flex; align-items:baseline; justify-content:space-between; font:750 clamp(25px,4.5dvh,40px)/1.12 var(--sans); color:#fff6df; letter-spacing:-.035em }
+  #moon h1 b { color:#ffda86; font-family:var(--mono); font-size:1.04em; letter-spacing:-.05em }
+  #moon-help { margin:7px 0 0; color:#bec2df; font-size:clamp(13px,1.9dvh,16px); line-height:1.3; text-wrap:pretty }
+  #moon-content { margin-top:clamp(8px,4dvh,48px); margin-bottom:clamp(12px,calc(50dvh - 85vw),16dvh) }
+  #moon-seed { height:clamp(64px,10dvh,88px); display:flex; align-items:center; text-align:left; gap:10px; font-size:13px; color:#afb6d7; line-height:1.2 }
+  #moon-seed canvas { width:12%; margin-bottom:5px }
+  #moon-seed strong { display:block; color:#fff1cc; font-size:clamp(14px,4.2vw,18px); margin-top:3px }
+  #moon-seed b { white-space:nowrap; margin-left:auto; font:bold 18px var(--mono); color:#ffcf76 }
+  #moon-board { isolation:isolate; --gap:2.3%; display:grid; grid-template-columns:repeat(4,1fr); grid-template-rows:repeat(4,1fr); gap:var(--gap); touch-action:none; aspect-ratio:1; padding:2.4%; background:#191931; border:1px solid #585578; border-radius:15px; box-shadow:0 10px 32px #05061a66,inset 0 1px #ffffff14; cursor:grab }
+  #moon-board div { min-width:0; min-height:0; position:relative; border-radius:9px; background:#2b2b49; box-shadow:inset 0 2px #22223c }
+  #moon-board span { position:absolute; inset:0; border-radius:inherit; display:flex; flex-direction:column; align-items:center; justify-content:center; background:linear-gradient(155deg,#ffffff12,transparent),var(--soil); box-shadow:inset 0 2px #ffffff25,inset 0 -3px #0003; font:bold clamp(14px,4vw,20px)/1.2 var(--mono); color:#fff7dc; text-shadow:0 2px #0006 }
+  #moon-board canvas { height:64%; margin-bottom:2%; filter:drop-shadow(0 3px 0 #0003) }
+  #moon-path { display:flex; margin:15px 0 10px; align-items:end }
+  #moon-path canvas { width:9.09%; opacity:.33; filter:grayscale(.75); border-bottom:2px solid #393253; padding-bottom:5px }
+  #moon-path canvas.lit { opacity:1; filter:none; border-color:#ffca71 }
+  #moon-result { position:absolute; z-index:3; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; background:#080b21e8; text-align:center; padding:10%; gap:20px }
+  #moon-status { color:#ffe3aa; font-size:20px; font-weight:600; text-wrap:balance }
+  #moon-action { margin:0; min-width:65% }
+  #moon-result button:last-child { min-height:44px }
+  @media(max-height:710px) {
+    #moon-content { margin-top:6px; margin-bottom:clamp(0px,calc(50dvh - 85vw),24px) }
+    #moon-path { margin:10px 0 0 }
+    #moon-exit { min-height:40px; font-size:13px }
+    #moon-help { margin-top:4px }
+  }
+  @media(orientation:landscape) and (max-height:600px) {
+    body[data-screen="moon"] main { max-width:none }
+    #moon { width:90vw; flex-direction:row; align-items:center; gap:5vw }
+    #moon header { max-width:40vw; margin:auto; gap:12px }
+    #moon-content { width:min(44vw,calc(100dvh - var(--safe) - var(--bottom) - 68px)); margin:auto }
+    #moon-path { display:none }
+    #moon-seed { height:58px }
+  }
 </style>
 </head>
 <body>
@@ -1284,6 +1338,16 @@
           <button class="btn" id="to-planets" type="button">К планетам</button>
         </div>
       </div>
+      <div class="game-card art-card">
+        <video class="art" id="moon-art" muted loop playsinline preload="none" poster="art/moon2047.webp" aria-hidden="true">
+          <source src="art/moon2047.mp4" type="video/mp4">
+        </video>
+        <div class="art-body">
+          <h2>Лунный сад · 2047</h2>
+          <p>Соединяй растения и забери семечко на ферму.</p>
+          <button class="btn" id="moon-play">Играть</button>
+        </div>
+      </div>
     </div>
 
     <div class="tab hall" id="tab-hall" hidden>
@@ -1335,6 +1399,34 @@
   </section>
 
   <!-- раунд -->
+  <section class="screen" id="moon" hidden>
+    <header>
+      <canvas id="moon-sky" aria-hidden="true"></canvas>
+      <div class="moon-nav">
+        <button id="moon-exit">‹ Гильдия</button>
+        <button type="button" id="moon-claim" disabled>Выйти и забрать семечко</button>
+      </div>
+      <div><h1>Лунный сад <b>2047</b></h1>
+        <p id="moon-help">Смахивай, чтобы соединять одинаковые растения. Число на плитке — сколько пыли даёт один плод.</p>
+      </div>
+    </header>
+    <div id="moon-content" hidden>
+      <div id="moon-seed">
+        <canvas></canvas>
+        <div>Семечко за партию<strong></strong></div>
+        <b></b>
+      </div>
+      <div id="moon-board" aria-label="Поле 4 на 4"></div>
+      <div id="moon-path" aria-label="Рост растений"></div>
+
+    </div>
+    <div id="moon-result" hidden>
+      <div id="moon-status" role="status"></div>
+      <button class="btn" id="moon-action" hidden></button>
+      <button id="moon-back">Назад</button>
+    </div>
+  </section>
+
   <section class="screen" id="game" hidden>
     <div class="game-top"><div class="left"><button class="exit" type="button" id="exit">← В гильдию</button><div class="mono" id="roundc">Раунд</div></div><div class="streak" id="streak"></div></div>
     <div class="orb-wrap">
@@ -1534,7 +1626,7 @@
   }
 
   function show(id) {
-    ["home", "game", "nope", "farm", "farm-shop", "farm-neighbors", "farm-visit", "planets"].forEach(function (s) { $(s).hidden = s !== id; });
+    ["home", "moon", "game", "nope", "farm", "farm-shop", "farm-neighbors", "farm-visit", "planets"].forEach(function (s) { $(s).hidden = s !== id; });
     var was = document.body.dataset.screen;
     if (was === "farm" && id !== was && F.state && !F.pending) rememberFarmScene();
     document.body.dataset.screen = id; scrollTo(0, 0);
@@ -1547,11 +1639,11 @@
     if (was && was !== id) document.querySelectorAll(".sheet-wrap,.thanks-wrap").forEach(function (w) { w.remove(); });   // ушёл с экрана — его окна закрываются (баг 2026-11-16: окно семени осталось поверх гильдии)
     if (!document.querySelector(".sheet-wrap")) document.documentElement.classList.remove("locked");
     // ферма: сверху закатное небо сцены, снизу трава; остальные экраны фермы — ночное небо
-    var outdoors = id === "farm" || id === "farm-visit", bgc = id.indexOf("farm") === 0 ? "#5a3820" : id === "planets" ? "#141327" : "#120a05";   // ферма — «деревянная» панель
+    var outdoors = id === "farm" || id === "farm-visit", bgc = id.indexOf("farm") === 0 ? "#5a3820" : (id === "planets" || id === "moon") ? "#141327" : "#120a05";   // ферма — «деревянная» панель
     document.documentElement.style.background = bgc === "#120a05" ? "" : bgc;
     try { tg && tg.setHeaderColor(outdoors ? "#241a52" : bgc); tg && tg.setBackgroundColor(bgc); } catch (e) {}
     if (id === "game" && was !== "game") { dispatchEvent(new Event("resize")); dust.start(); attractor.stop(); }
-    if (id !== "game") { dust.stop(); if (id.indexOf("farm") === 0 || id === "planets") attractor.stop(); else attractor.start(); }
+    if (id !== "game") { dust.stop(); if (id.indexOf("farm") === 0 || id === "planets" || id === "moon") attractor.stop(); else attractor.start(); }
     if (tg && tg.BackButton) { if (id === "home" || id === "nope") tg.BackButton.hide(); else tg.BackButton.show(); }
   }
   function nope(text) { $("nopetext").textContent = text; show("nope"); }
@@ -10084,6 +10176,205 @@
   function drawGameArt() { try { drawGuessArt(); drawFarmArt(); } catch (e) {} }
   $("guessart").onclick = function () { $("play").click(); };
   $("farmart").onclick = function () { $("tofarm").click(); };
+
+  // Лунный сад
+  (function () {
+    const board = $("moon-board"), path = $("moon-path"), seed = $("moon-seed");
+    const status = $("moon-status"), action = $("moon-action");
+    const soil = ["#21544d","#77502e","#743454","#52357b","#276759","#8c3c37","#355e87","#38428a","#9b5928","#732d71","#a03a52"];
+    const active = () => document.body.dataset.screen === "moon";
+    let game, session, rules, gesture, epoch = 0;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+    const sky=$("moon-sky"), ctx=sky.getContext("2d"), randomStar=rng(47);
+    sky.width=920; sky.height=1800;
+    for (let i=0;i<180;i++) {
+      const x=randomStar()*920, y=randomStar()*1800, r=.6+randomStar()*1.6;
+      ctx.fillStyle=i%5 ? "#d4deff" : "#ffdfa6";
+      ctx.globalAlpha=.15+randomStar()*.58;
+      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fill();
+    }
+    $("moon-back").onclick=()=>$("moon-exit").click();
+    const cover=$("moon-art");
+    function updateCover() {
+      if (document.hidden || reduced.matches || !cover.getClientRects().length) cover.pause();
+      else cover.play().catch(()=>{}); // В энергосбережении остаётся статичная обложка.
+    }
+    new IntersectionObserver(entries=>{
+      if (entries[0].isIntersecting) updateCover();
+      else cover.pause();
+    }).observe(cover);
+    document.addEventListener("visibilitychange",updateCover);
+    reduced.addEventListener("change",updateCover);
+
+    function message(text, label, fn) {
+      $("moon-result").hidden=!text;
+      status.textContent = text;
+      action.hidden = !label;
+      action.textContent = label || "";
+      action.onclick = fn || null;
+    }
+    function save() {
+      try { localStorage.setItem("moon2047:"+session.run,game.moves); } catch (_) {}
+    }
+    function render(step) {
+      const peak = game.peak, plant = session.plants[peak-1];
+      seed.querySelector("strong").textContent = plant.name;
+      seed.querySelector("b").textContent = "✦ "+plant.dust;
+      seed.querySelector("b").title = "За один плод";
+      bookIcon(seed.firstElementChild,plant);
+      Array.from(path.children).forEach((cv,i) => cv.classList.toggle("lit",i<peak));
+      const prev = Array.from(board.children, cell => cell.firstElementChild);
+      const rects = step && !reduced.matches ? Array.from(board.children,c=>c.getBoundingClientRect()) : [];
+      const motion = { duration:180, easing:"cubic-bezier(.3,.08,.28,1)" };
+      // Обе плитки проходят одинаковую долю пути. Касание — когда между центрами осталась ширина плитки.
+      function merge(i, tile) {
+        const [front, rear] = step.travel.filter(pair => pair[1] === i).map(pair => pair[0]);
+        const a=rects[front], b=rects[rear];
+        const distance=Math.hypot(a.left-b.left,a.top-b.top);
+        const contact=Math.max(0,1-(front%4===rear%4 ? a.height : a.width)/distance);
+        function swap(node, before) {
+          node.animate([
+            {opacity:before,offset:0}, {opacity:before,offset:contact},
+            {opacity:1-before,offset:contact}, {opacity:1-before,offset:1}
+          ], {...motion, fill:"both"});
+        }
+        // Новый сорт продолжает путь передней плитки, даже если обе ехали в пустую клетку.
+        if (front!==i) slide(tile,front,i,false);
+        swap(tile,0);
+        // Масштабируем вокруг центра с момента касания, независимо от переноса.
+        tile.animate([
+          {scale:"1",offset:0}, {scale:"1",offset:contact},
+          {scale:"1.10",offset:contact+(1-contact)*.64}, {scale:"1",offset:1}
+        ],motion);
+        for (const j of [front,rear]) {
+          const ghost=prev[j];
+          board.children[i].appendChild(ghost);
+          slide(ghost,j,i,true);
+          swap(ghost,1);
+        }
+      }
+      function slide(tile, j, i, remove) {
+        const dx = rects[j].left - rects[i].left, dy = rects[j].top - rects[i].top;
+        // Поверх ВСЕХ фонов сетки, даже когда цель раньше в DOM (вверх и влево).
+        tile.style.zIndex = "2";
+        if (remove) {
+          tile.getAnimations().forEach(a=>a.cancel());
+        }
+        const animation = tile.animate([
+          { translate:dx+"px "+dy+"px" },
+          { translate:"0px 0px" }
+        ], motion);
+        animation.onfinish = () => {
+          if (remove) tile.remove();
+          else tile.style.zIndex = "";
+        };
+      }
+      board.replaceChildren();
+      game.cells.forEach((n,i) => {
+        const cell = el("div");
+        board.appendChild(cell);
+        if (!n) return;
+        const tile = el("span"), cv = el("canvas");
+        bookIcon(cv,session.plants[n-1]);
+        tile.append(cv,String(session.plants[n-1].dust));
+        tile.style.setProperty("--soil",soil[n-1]);
+        cell.appendChild(tile);
+        if (!step || reduced.matches) return;
+        const from = step.travel.find(pair => pair[1] === i);
+        if (from && !step.merged.includes(i)) {
+          if (from[0] !== i) slide(tile,from[0],i,false);
+        } else if (from) {
+          merge(i,tile);
+        } else {
+          tile.animate([{transform:"scale(.65)"},{transform:"none"}],100);
+        }
+      });
+      if (game.done) finish();
+    }
+
+    const claimButton=$("moon-claim");
+    claimButton.onclick=()=>{
+      if (game && !game.done && !claimButton.disabled) finish(true);
+    };
+    async function finish(claim=false) {
+      claimButton.disabled=true;
+      const current=epoch, run=session.run;
+      message("Проверяем партию…");
+      try {
+        const res=await readGame("/api/farm/moon-finish",{run,moves:game.moves,claim});
+        if (!res.reward) throw new Error(res.error || "Нет подтверждения награды");
+        try { localStorage.removeItem("moon2047:"+run); } catch (_) {}
+        if (current!==epoch || !active()) return;
+        haptic("success");
+        if (claim) {
+          home();
+          toast("В инвентаре фермы +1 семечко «"+res.reward+"». Флажок на 5 минут.");
+          return;
+        }
+        message((game.peak===rules.goal?"Победа!":"Ходов больше нет.")+" В инвентаре фермы +1 семечко «"+res.reward+"».","Ещё партия",open);
+      } catch (e) {
+        if (current===epoch && active()) message("Награда не подтверждена. "+e.message,"Проверить снова",()=>finish(claim));
+      }
+    }
+    async function open() {
+      const current=++epoch;
+      game=null; gesture=null; claimButton.disabled=true;
+      show("moon");
+      $("moon-content").hidden=true;
+      message("Готовим грядки…");
+      try {
+        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=2"),readGame("/api/farm/moon-start")]);
+        if (current!==epoch || !active()) return;
+        if (!data.run) throw new Error(data.error || "Не удалось начать игру");
+        session=data; rules=engine;
+        let saved="";
+        try { saved=localStorage.getItem("moon2047:"+data.run) || ""; } catch (_) {}
+        game=rules.replay(data.seed,saved) || rules.start(data.seed);
+        path.replaceChildren();
+        data.plants.forEach((s,i) => {
+          const cv=el("canvas");
+          cv.title=s.name+" · ✦ "+s.dust;
+          bookIcon(cv,s);
+          path.appendChild(cv);
+        });
+        $("moon-content").hidden=false;
+        claimButton.disabled=game.done;
+        message("");
+        render();
+      } catch (e) {
+        if (current===epoch && active()) message(e.message,"Попробовать снова",open);
+      }
+    }
+    function swipe(dir) {
+      if (!active() || !game || game.done || claimButton.disabled) return;
+      const step=rules.move(game,dir);
+      if (!step) return;
+      save();
+      if (step.merged.length) haptic("light");
+      render(step);
+    }
+    board.onpointerdown=e=>{
+      if (!e.isPrimary || e.button!==0) return;
+      board.setPointerCapture(e.pointerId);
+      gesture=e;
+    };
+    board.onpointercancel=()=>{ gesture=null; };
+    board.onpointerup=e=>{
+      if (!gesture || e.pointerId!==gesture.pointerId) return;
+      const x=e.clientX-gesture.clientX, y=e.clientY-gesture.clientY;
+      gesture=null;
+      if (Math.max(Math.abs(x),Math.abs(y))<16) return;
+      swipe(Math.abs(x)>Math.abs(y)?(x<0?0:2):(y<0?1:3));
+    };
+    addEventListener("keydown",e=>{
+      if (!active() || e.metaKey || e.altKey || e.ctrlKey) return;
+      const dir=["ArrowLeft","ArrowUp","ArrowRight","ArrowDown"].indexOf(e.key);
+      if (dir>=0) { e.preventDefault(); swipe(dir); }
+    });
+    $("moon-art").onclick=$("moon-play").onclick=open;
+    $("moon-exit").onclick=back;
+  })();
 
   // ---------- старт ----------
   function startGames() {

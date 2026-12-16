@@ -2968,7 +2968,7 @@ export async function monoFeed(after: number) {                 // для бот
 }
 export async function forgetFarm(uid: number) {
   await q("UPDATE f_strain_origin SET breeder = NULL WHERE breeder = ?", [uid]);
-  for (const sql of ["DELETE FROM f_farms WHERE user = ?", "DELETE FROM f_plots WHERE user = ?", "DELETE FROM g_items WHERE user = ? AND game = 'farm'",
+  for (const sql of ["DELETE FROM f_moon2047 WHERE user = ?", "DELETE FROM f_farms WHERE user = ?", "DELETE FROM f_plots WHERE user = ?", "DELETE FROM g_items WHERE user = ? AND game = 'farm'",
                      "DELETE FROM f_gifts WHERE to_user = ?", "DELETE FROM f_daily WHERE user = ?", "DELETE FROM f_inv WHERE user = ?", "DELETE FROM f_stall WHERE user = ?", "DELETE FROM f_plotev WHERE user = ?", "DELETE FROM f_evlog WHERE user = ?", "DELETE FROM f_stars WHERE user = ?", "DELETE FROM f_cratercrop WHERE user = ?", "DELETE FROM f_mono WHERE user = ?", "DELETE FROM f_monomark WHERE user = ?", "DELETE FROM f_clumps WHERE user = ?", "DELETE FROM f_notify WHERE user = ?", "DELETE FROM f_orders WHERE user = ?", "DELETE FROM f_chest WHERE user = ?", "DELETE FROM f_prices WHERE user = ?",
                      "DELETE FROM f_sales WHERE seller = ?", "DELETE FROM f_barn WHERE user = ?", "DELETE FROM f_builds WHERE user = ?", "DELETE FROM f_jobs WHERE user = ?",
                      "DELETE FROM f_levels WHERE user = ?", "DELETE FROM f_jobtake WHERE user = ?",
@@ -3471,4 +3471,68 @@ export async function fertilize(u: any, idx: number, starter = false) {
   ]);
   if (!spent.results?.length) return { error: "Грядка изменилась или удобрение закончилось" };
   return { ok: true, n: n + 1, credit, farm: await farmState(u) };
+}
+
+// «2047» — одна активная партия на игрока. Сорта фиксированы для всех партий v1.
+import { replay } from "../../../games/moon2047.mjs";
+
+// Уже выведенные гибриды Гербария по возрастанию цены плода. Порядок сохраняется до конца партии.
+const moonIds = [
+  "h987cd9ad50", // Солнечный мох
+  "hfa0c5ce25e", // Лунный кактус
+  "h003c12c7e8", // Туманные колосья
+  "hc86f19c4c9", // Звёздные грибы
+  "hcce107ad23", // Щедрые ледяные ягоды
+  "hcf950ae087", // Счастливая солнечная тыква
+  "h21cd6e3e0c", // Кометный звездоцвет
+  "h850be10327", // Кометный хрусталь
+  "h055eb40c57", // Счастливый кометный кактус
+  "he470a5f416", // Огненные колосья
+  "h82cd56219e", // Огненный звездоцвет
+];
+
+export async function moonStart(u: any) {
+  const run = crypto.randomUUID();
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+  await q(`INSERT INTO f_moon2047 (user,run,seed) VALUES (?,?,?)
+    ON CONFLICT(user) DO UPDATE SET run=excluded.run, seed=excluded.seed, reward=NULL
+    WHERE reward IS NOT NULL`, [u.id, run, seed]);
+  const [[active, initial]] = await q("SELECT run,seed FROM f_moon2047 WHERE user=?", [u.id]);
+  const catalog = await strains(moonIds);
+  if (moonIds.some(id => !catalog[id])) return { error: "Не удалось загрузить сорта Гербария" };
+  const plants = moonIds.map(id => {
+    const { name, shape, color, dust } = catalog[id];
+    return { id, name, shape, color, dust };
+  });
+  return { run: active, seed: initial, plants };
+}
+
+export async function moonFinish(u: any, run: unknown, moves: unknown, claim = false) {
+  if (typeof run !== "string" || run.length !== 36) return { error: "Неизвестная партия" };
+  const receipt = "SELECT seed,reward FROM f_moon2047 WHERE user=? AND run=?";
+  const args = [u.id, run];
+  const [row] = await q(receipt, args);
+  if (!row) return { error: "Партия уже сменилась. Зайди в игру снова." };
+  if (row[1]) return { reward: row[1] };
+  const game = replay(row[0], moves);
+  if (!game || (!game.done && !claim)) return { error: "Партия не завершена или запись ходов повреждена" };
+  const catalog = await strains(moonIds);
+  const levels = [...new Set<number>(game.cells.filter(Boolean))];
+  const plant = levels.map(n => catalog[moonIds[n-1]]).sort((a,b) => (b?.dust || 0) - (a?.dust || 0))[0];
+  if (!plant) return { error: "Сорт не найден в Гербарии" };
+  const { name, id } = plant;
+  const awardedAt = now();
+  await ensureFarm(u);
+  // Условное закрытие и выдача — в одной транзакции. Повтор после обрыва вернёт квитанцию.
+  await DB.batch([
+    DB.prepare("UPDATE f_moon2047 SET reward=? WHERE user=? AND run=? AND reward IS NULL").bind(name, u.id, run),
+    DB.prepare(`INSERT INTO f_inv (user,strain,count,listed) SELECT ?,?,1,0 WHERE changes()=1
+      ON CONFLICT(user,strain) DO UPDATE SET count=count+1`).bind(u.id,id),
+    DB.prepare("INSERT INTO f_evlog (user,kind,at) SELECT ?,?,? WHERE changes()=1")
+      .bind(u.id, SEED_DROP_KEY + id, awardedAt),
+    DB.prepare("DELETE FROM f_evlog WHERE user=? AND kind=? AND at<? AND changes()=1")
+      .bind(u.id, SEED_DROP_KEY + id, awardedAt),
+  ]);
+  const [saved] = await q(receipt, args);
+  return saved ? { reward: saved[1] } : { error: "Партия сменилась. Зайди в игру снова." };
 }

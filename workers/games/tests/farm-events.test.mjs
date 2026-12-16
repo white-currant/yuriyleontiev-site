@@ -290,3 +290,100 @@ test("Письмо принимается один раз за неделю, д�
   advance(301);
   assert.deepEqual(await farm.santaLetters(1),{done:true,rows:[]});
 });
+
+import { start, move, replay, value, spawnLevel } from "../../../games/moon2047.mjs";
+
+test("2047 — слияние один раз, пустой ход, победа", () => {
+  const g = start(37);
+  g.cells = [1,1,1,1,...Array(12).fill(0)];
+  assert.deepEqual(move(g,0).merged, [0,1]);
+  assert.deepEqual(g.cells.slice(0,2), [2,2]);
+  g.cells = [10,10,...Array(14).fill(0)];
+  assert.equal(move(g,1),false);
+  assert.equal(g.moves,"0");
+  move(g,2);
+  assert.equal(value(g.cells[3]),2047);
+  assert.ok(g.done);
+  assert.equal(move(g,3),false);
+  assert.equal(replay(1,"x"),null);
+});
+
+test("2047 — повтор входа, рост цен, проверка ходов и ровно одно семя", async t => {
+  const {db,advance} = makeFarm(t);
+  const catalog = [["h987cd9ad50", "Солнечный мох", {"shape": "moss", "color": "sun", "minutes": 15, "dust": 5, "vinyl": 0.03, "thirst": 25, "bonus": null, "gen": 1, "points": 2}],
+    ["hfa0c5ce25e", "Лунный кактус", {"shape": "cactus", "color": "moss", "minutes": 25, "dust": 9, "vinyl": 0.05, "thirst": 20, "bonus": null, "gen": 2, "points": 2}],
+    ["h003c12c7e8", "Туманные колосья", {"shape": "grain", "color": "nebula", "minutes": 35, "dust": 12, "vinyl": 0.06, "thirst": 30, "bonus": null, "gen": 3, "points": 2}],
+    ["hc86f19c4c9", "Звёздные грибы", {"shape": "mushroom", "color": "berry", "minutes": 39, "dust": 13, "vinyl": 0.06, "thirst": 30, "bonus": null, "gen": 4, "points": 2}],
+    ["hcce107ad23", "Щедрые ледяные ягоды", {"shape": "berry", "color": "frost", "minutes": 60, "dust": 16, "vinyl": 0.07, "thirst": 25, "bonus": "rich", "gen": 2, "points": 2}],
+    ["hcf950ae087", "Счастливая солнечная тыква", {"shape": "pumpkin", "color": "sun", "minutes": 50, "dust": 24, "vinyl": 0.15, "thirst": 30, "bonus": "lucky", "gen": 8, "points": 2}],
+    ["h21cd6e3e0c", "Кометный звездоцвет", {"shape": "flower", "color": "crystal", "minutes": 135, "dust": 53, "vinyl": 0.22, "thirst": 55, "bonus": null, "gen": 8, "points": 5}],
+    ["h850be10327", "Кометный хрусталь", {"shape": "crystal", "color": "crystal", "minutes": 264, "dust": 99, "vinyl": 0.28, "thirst": 95, "bonus": null, "gen": 15, "points": 9}],
+    ["h055eb40c57", "Счастливый кометный кактус", {"shape": "cactus", "color": "crystal", "minutes": 187, "dust": 119, "vinyl": 0.28, "thirst": 85, "bonus": "lucky", "gen": 17, "points": 6}],
+    ["he470a5f416", "Огненные колосья", {"shape": "grain", "color": "ember", "minutes": 25, "dust": 137, "vinyl": 0.13, "thirst": 55, "bonus": null, "gen": 37, "points": 2}],
+    ["h82cd56219e", "Огненный звездоцвет", {"shape": "flower", "color": "ember", "minutes": 23, "dust": 192, "vinyl": 0.13, "thirst": 50, "bonus": null, "gen": 38, "points": 2}]];
+  const insert = db.prepare("INSERT INTO f_strains (id,name,genes,created) VALUES (?,?,?,?)");
+  for (const [id,name,genes] of catalog) insert.run(id,name,JSON.stringify(genes),START);
+  const s = await farm.moonStart(player);
+  assert.deepEqual(s.plants.map(p => p.id),catalog.map(r => r[0]));
+  assert.deepEqual(await farm.moonStart(player),s);
+  assert.equal(s.plants.length,11);
+  assert.deepEqual(s.plants.map(p=>p.dust),[5,9,12,13,16,24,53,99,119,137,192]);
+  const g = start(s.seed);
+  assert.ok((await farm.moonFinish(player,s.run,"")).error);
+  while (!g.done) {
+    const dir = g.moves.length % 4;
+    assert.ok([0,1,2,3].some(i => move(g,(dir+i)%4)));
+  }
+  assert.deepEqual(replay(s.seed,g.moves),g);
+  assert.ok((await farm.moonFinish({id:102},s.run,g.moves)).error);
+  assert.ok((await farm.moonFinish(player,s.run,g.moves+"0")).error);
+  const finish = () => farm.moonFinish(player,s.run,g.moves);
+  const answers = await Promise.all([finish(),finish()]);
+  assert.equal(answers[0].reward,s.plants[g.peak-1].name);
+  assert.deepEqual(answers[1],answers[0]);
+  const rows = db.prepare("SELECT strain,count FROM f_inv WHERE user=? AND count=1").all(player.id);
+  assert.equal(rows.length,1);
+  const id = rows[0].strain;
+  assert.equal(id,s.plants[g.peak-1].id);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM f_strains").get().n,13);
+  assert.equal((await farm.strains([id]))[id].name,answers[0].reward);
+  const second = await farm.moonStart(player);
+  assert.notEqual(second.run,s.run);
+  assert.ok((await finish()).error);
+  const partial = start(second.seed);
+  while (partial.peak < 3) {
+    const dir = partial.moves.length % 4;
+    assert.ok([0,1,2,3].some(i => move(partial,(dir+i)%4)));
+  }
+  const best = second.plants[Math.max(...partial.cells)-1];
+  db.prepare("INSERT INTO f_inv (user,strain,count,listed) VALUES (?,?,4,1) ON CONFLICT(user,strain) DO UPDATE SET count=4,listed=1").run(player.id,best.id);
+  const claim = () => farm.moonFinish(player,second.run,partial.moves,true);
+  assert.ok((await farm.moonFinish(player,second.run,"bad",true)).error);
+  assert.equal((await claim()).reward,best.name);
+  const badge = async () => (await farm.farmStorage(player,["inv"])).seed_drops[best.id];
+  assert.equal(await badge(),START+300);
+  advance(120);
+  await claim();
+  assert.equal(await badge(),START+300);
+  const bag=db.prepare("SELECT count,listed FROM f_inv WHERE user=? AND strain=?").get(player.id,best.id);
+  assert.deepEqual([bag.count,bag.listed],[5,1]);
+  advance(180);
+  assert.equal(await badge(),undefined);
+});
+
+test("2047 — от 7 выпадают тройки, от 63 ещё и семёрки", () => {
+  const counts = peak => {
+    const n = [0,0,0];
+    for (let i=0;i<100;i++) n[spawnLevel(peak,i/100)-1]++;
+    return n;
+  };
+  assert.deepEqual(counts(2),[100,0,0]);
+  assert.deepEqual(counts(3),[90,10,0]);
+  assert.deepEqual(counts(6),[80,15,5]);
+  const game=start(2047);
+  game.cells=[1,0,0,0,0,0,0,0,1,0,0,0,2,0,0,0];
+  const step=move(game,1);
+  assert.deepEqual(step.travel,[[0,0],[8,0],[12,4]]);
+  assert.equal(game.cells[0],2);
+  assert.equal(game.cells[4],2);
+});
