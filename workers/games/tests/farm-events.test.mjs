@@ -603,7 +603,7 @@ test("2047 — v4 расширяется на 9-й и 11-й ступени, v3 �
 test("2047 — v5 меняет выпадение на ходе открытия 14-й ступени, v4 сохраняет прежние правила",()=>{
   const distribution=(peak,boosted)=>{
     const counts=[0,0,0];
-    for(let i=0;i<100;i++) counts[spawnLevel(peak,i/100,boosted)-1]++;
+    for(let i=0;i<100;i++) counts[spawnLevel(peak,i/100,boosted,false)-1]++;
     return counts;
   };
   assert.deepEqual(distribution(13,true),[80,15,5]);
@@ -639,21 +639,62 @@ test("2047 — переход v4 после открытия 14-й ступен�
   const run="v4:demo", old=replayRun(49,"",run);
   for(let i=0;i<10000 && old.moves.length<6420 && !old.done;i++) move(old,i%4);
   assert.equal(old.peak,14);
-  const game=resumeRun(49,old.moves,run);
-  assert.deepEqual(game.cells,old.cells);
-  assert.equal(game.seed,old.seed);
-  assert.equal(game.boostFrom,old.moves.length);
+  const boundary=old.moves.length;
+  const previous=replayRun(49,old.moves+"|",run);
+  for(let i=0;i<25;i++) assert.ok([0,1,2,3].some(d=>move(previous,(i+d)%4)));
+  const game=resumeRun(49,recordedMoves(previous),run);
+  assert.deepEqual(game.cells,previous.cells);
+  assert.equal(game.seed,previous.seed);
+  assert.equal(game.boostFrom,boundary);
+  assert.equal(game.fourthFrom,previous.moves.length);
   for(let i=0;i<100;i++){
     assert.ok([0,1,2,3].some(d=>move(game,(i+d)%4)));
-    assert.ok([2,3].includes(game.cells[game.born]));
+    assert.ok([2,3,4].includes(game.cells[game.born]));
   }
   const log=recordedMoves(game);
   assert.equal(log.indexOf("|"),old.moves.length);
-  assert.equal(game.moves.length,old.moves.length+100);
+  assert.equal(game.moves.length,previous.moves.length+100);
   assert.deepEqual(resumeRun(49,log,run),game);
   assert.deepEqual(replayRun(49,log,run),game);
   assert.equal(replayRun(49,log+"|",run),null);
   assert.equal(replayRun(49,"|","v5:demo"),null);
   assert.equal(replayRun(49,"|","demo"),null);
-  assert.equal(recordedMoves(resumeRun(49,"","v5:demo")),"");
+  assert.equal(recordedMoves(resumeRun(49,"","v5:demo")),"!");
+});
+
+
+test("2047 — с 14-й ступени выпадают 2/3/4 в пропорции 80/15/5",()=>{
+  for (const peak of [13,14,38]) {
+    const counts=[0,0,0,0];
+    for(let i=0;i<10000;i++) counts[spawnLevel(peak,i/10000)-1]++;
+    assert.deepEqual(counts,peak===13?[8000,1500,500,0]:[0,8000,1500,500]);
+  }
+  const game=resumeRun(1,"","v5:demo");
+  game.size=6;
+  game.cells=[13,13,...Array(34).fill(0)];
+  game.peak=13;
+  game.seed=1; // Следующее случайное значение меньше 0,05.
+  assert.ok(move(game,0));
+  assert.equal(game.cells[game.born],4);
+});
+
+test("2047 — восстановление старых выпадений и продолжение с четвёртой ступенью",()=>{
+  for(const [run,prefix] of [["v4:demo",""],["v4:demo","|"],["v5:demo",""]]){
+    const old=replayRun(49,prefix,run);
+    for(let i=0;i<10000 && old.moves.length<6450 && !old.done;i++) move(old,i%4);
+    assert.equal(old.peak,14);
+    const game=resumeRun(49,recordedMoves(old),run);
+    assert.deepEqual(game.cells,old.cells);
+    const levels=new Set();
+    for(let i=0;i<200;i++){
+      assert.ok([0,1,2,3].some(d=>move(game,(i+d)%4)));
+      levels.add(game.cells[game.born]);
+    }
+    assert.deepEqual(levels,new Set([2,3,4]));
+    const log=recordedMoves(game);
+    assert.deepEqual(replayRun(49,log,run),game);
+    assert.deepEqual(resumeRun(49,log,run),game);
+    assert.equal(replayRun(49,log+"!",run),null);
+    assert.equal(replayRun(49,log+"|",run),null);
+  }
 });

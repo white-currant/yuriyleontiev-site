@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612171856";
+    var BUILD = "202612171937";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -10604,7 +10604,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       $("moon-content").hidden=true;
       message("Готовим грядки…");
       try {
-        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=7"),readGame("/api/farm/moon-start",{version:5,restart:restartRun})]);
+        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=8"),readGame("/api/farm/moon-start",{version:5,restart:restartRun})]);
         if (current!==epoch || !active()) return;
         if (!data.run) throw new Error(data.error || "Не удалось начать игру");
         if(restartRun&&restartRun!==data.run){
