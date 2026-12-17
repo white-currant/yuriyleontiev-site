@@ -49,7 +49,24 @@ export function replayRun(seed, moves, run) {
   const boosted=run.startsWith("v5:");
   const staged=boosted || run.startsWith("v4:");
   const legacy=!/^v[2345]:/.test(run);
-  return replay(seed,moves,legacy,staged||run.startsWith("v3:")?expandAt:originalLimit,staged,boosted);
+  const threshold=staged||run.startsWith("v3:")?expandAt:originalLimit;
+  return replay(seed,moves,legacy,threshold,staged,boosted);
+}
+
+// В старой партии "|" разделяет сохранённые ходы и ходы после обновления.
+// Одна строка сохраняется атомарно и отправляется на проверку без отдельного запроса.
+export function resumeRun(seed, saved, run) {
+  const game=replayRun(seed,saved,run);
+  if (game && !game.legacy && !game.boosted && !game.done) {
+    game.boostFrom=game.moves.length;
+    game.boosted=true;
+  }
+  return game;
+}
+
+export function recordedMoves(game) {
+  const n=game.boostFrom;
+  return n==null ? game.moves : game.moves.slice(0,n)+"|"+game.moves.slice(n);
 }
 
 // При проверке длинной записи не создаём объекты для анимации каждого хода.
@@ -117,10 +134,16 @@ export function replay(seed,moves,legacy=false,threshold=expandAt, staged=false,
   const game=start(seed,legacy,threshold,staged,boosted);
   let scratch=Array(16);
   for (let i=0;i<moves.length;i++) {
+    if (moves[i]==="|") {
+      if (legacy || game.boosted || game.done) return null;
+      game.boostFrom=i;
+      game.boosted=true;
+      continue;
+    }
     const prev=game.cells;
     if (!shift(game,moves.charCodeAt(i)-48,scratch)) return null;
     scratch=prev.length===game.cells.length ? prev : Array(game.cells.length);
   }
-  game.moves=moves;
+  game.moves=moves.replace("|","");
   return game;
 }

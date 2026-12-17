@@ -291,7 +291,7 @@ test("Письмо принимается один раз за неделю, д�
   assert.deepEqual(await farm.santaLetters(1),{done:true,rows:[]});
 });
 
-import { start, move, replay, replayRun, maxLevel, spawnLevel } from "../../../games/moon2047.mjs";
+import { start, move, replay, replayRun, resumeRun, recordedMoves, maxLevel, spawnLevel } from "../../../games/moon2047.mjs";
 
 test("2047 — слияние один раз, пустой ход, победа", () => {
   const g = start(37,true);
@@ -372,7 +372,8 @@ test("2047 — повтор входа, рост цен, проверка ход
   assert.deepEqual(replayRun(s.seed,g.moves,s.run),g);
   assert.ok((await farm.moonFinish({id:102},s.run,g.moves)).error);
   assert.ok((await farm.moonFinish(player,s.run,g.moves+"0")).error);
-  const finish = () => farm.moonFinish(player,s.run,g.moves);
+  const migrated = g.moves.slice(0,1)+"|"+g.moves.slice(1);
+  const finish = () => farm.moonFinish(player,s.run,migrated);
   const answers = await Promise.all([finish(),finish()]);
   assert.equal(answers[0].reward,s.plants[g.peak-1].name);
   assert.deepEqual(answers[1],answers[0]);
@@ -631,4 +632,28 @@ test("2047 — запись v5 воспроизводится после 200 в�
   }
   assert.equal(count,200);
   assert.deepEqual(replayRun(49,game.moves,run),game);
+});
+
+
+test("2047 — переход v4 после открытия 14-й ступени сохраняет поле и точку смены правил",()=>{
+  const run="v4:demo", old=replayRun(49,"",run);
+  for(let i=0;i<10000 && old.moves.length<6420 && !old.done;i++) move(old,i%4);
+  assert.equal(old.peak,14);
+  const game=resumeRun(49,old.moves,run);
+  assert.deepEqual(game.cells,old.cells);
+  assert.equal(game.seed,old.seed);
+  assert.equal(game.boostFrom,old.moves.length);
+  for(let i=0;i<100;i++){
+    assert.ok([0,1,2,3].some(d=>move(game,(i+d)%4)));
+    assert.ok([2,3].includes(game.cells[game.born]));
+  }
+  const log=recordedMoves(game);
+  assert.equal(log.indexOf("|"),old.moves.length);
+  assert.equal(game.moves.length,old.moves.length+100);
+  assert.deepEqual(resumeRun(49,log,run),game);
+  assert.deepEqual(replayRun(49,log,run),game);
+  assert.equal(replayRun(49,log+"|",run),null);
+  assert.equal(replayRun(49,"|","v5:demo"),null);
+  assert.equal(replayRun(49,"|","demo"),null);
+  assert.equal(recordedMoves(resumeRun(49,"","v5:demo")),"");
 });

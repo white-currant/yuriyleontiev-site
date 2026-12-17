@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612171850";
+    var BUILD = "202612171856";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -10348,7 +10348,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       action.onclick = fn || null;
     }
     function save() {
-      try { localStorage.setItem("moon2047:"+session.run,game.moves); } catch (_) {}
+      try { localStorage.setItem("moon2047:"+session.run,rules.recordedMoves(game)); } catch (_) {}
     }
     async function expandField(step) {
       const current=game;
@@ -10572,7 +10572,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       const current=epoch, run=session.run;
       message("Проверяем партию…");
       try {
-        const res=await readGame("/api/farm/moon-finish",{run,moves:game.moves,claim});
+        const res=await readGame("/api/farm/moon-finish",{run,moves:rules.recordedMoves(game),claim});
         if(res.stale){
           if(current===epoch&&active())message(res.error,"Начать заново",open);
           return;
@@ -10604,7 +10604,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       $("moon-content").hidden=true;
       message("Готовим грядки…");
       try {
-        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=6"),readGame("/api/farm/moon-start",{version:5,restart:restartRun})]);
+        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=7"),readGame("/api/farm/moon-start",{version:5,restart:restartRun})]);
         if (current!==epoch || !active()) return;
         if (!data.run) throw new Error(data.error || "Не удалось начать игру");
         if(restartRun&&restartRun!==data.run){
@@ -10613,7 +10613,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
         session=data; rules=engine;
         let saved="";
         try { saved=localStorage.getItem("moon2047:"+data.run) || ""; } catch (_) {}
-        game=rules.replayRun(data.seed,saved,data.run);
+        game=rules.resumeRun(data.seed,saved,data.run);
         if (!game) throw new Error("Не удалось восстановить запись партии.");
         path.replaceChildren();
         delete path.dataset.peak;
