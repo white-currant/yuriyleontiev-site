@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612170232";
+    var BUILD = "202612171850";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -1282,6 +1282,11 @@
     display:flex; margin:15px 0 10px; align-items:end; overflow-x:auto; overflow-y:hidden;
     touch-action:pan-x; overscroll-behavior:contain; scrollbar-width:none;
   }
+  #moon-level { text-align:center; font-size:13px; line-height:18px; font-weight:600; color:#c5c6df; font-variant-numeric:tabular-nums }
+  #moon-level b { color:#ffcf77 }
+  @media(orientation:portrait) { #moon-level { margin-bottom:-18px } }
+  @media(max-height:710px) { #moon-level { padding-top:6px } }
+  @media(orientation:portrait) and (max-height:710px) { #moon-level { margin-bottom:-24px } }
   #moon-path::-webkit-scrollbar { display:none }
   #moon-path:focus-visible { outline:1px solid #ffca71; outline-offset:3px }
   #moon-path canvas { flex:0 0 9.5%; width:9.5%; opacity:.33; filter:grayscale(.75); border-bottom:2px solid #393253; padding-bottom:5px }
@@ -1298,7 +1303,7 @@
     body[data-screen="moon"] main { max-width:none }
     #moon { width:90vw; flex-direction:row; align-items:center; gap:5vw }
     #moon header { max-width:40vw; margin:auto; gap:12px }
-    #moon-content { width:min(44vw,calc(100dvh - var(--safe) - var(--bottom) - 68px)); margin:auto }
+    #moon-content { width:min(44vw,calc(100dvh - var(--safe) - var(--bottom) - 82px)); margin:auto }
     #moon-path { margin:8px 0 0 }
     #moon-seed { height:58px; gap:6px }
     #moon-seed strong { font-size:14px }
@@ -1534,6 +1539,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
 
       <div id="pond"><div id="moon-board" aria-label="Поле 4 на 4"></div><div id="start-layer" hidden><div id="start-controls"><button class="btn" type="button" id="start-audio"><i class="glint" aria-hidden="true"></i><i class="star s1" aria-hidden="true"></i><i class="star s2" aria-hidden="true"></i><i class="star s3" aria-hidden="true"></i><svg aria-hidden="true" width="19" height="21" viewBox="0 0 19 21" fill="currentColor"><path d="M2 4Q2 .5 5 2L17 9Q19.5 10.5 17 12L5 19Q2 20.5 2 17Z"/></svg>Играть</button><button type="button" id="start-sound" aria-pressed="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/><path class="mute" d="m16 10 5 5m0-5-5 5"/></svg><span>Звук</span></button></div></div></div>
       <div id="moon-path" role="region" tabindex="0" aria-label="Ступени растений"></div>
+      <div id="moon-level" role="status"></div>
 
     </div>
     <dialog id="moon-mixer" aria-labelledby="moon-mixer-title">
@@ -10415,6 +10421,9 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       if(path.dataset.peak!==String(peak)){
         const firstLook=path.dataset.peak==null;
         path.dataset.peak=String(peak);
+        const level=el("b");
+        level.textContent="Ступень "+peak;
+        $("moon-level").replaceChildren(level," из "+session.plants.length);
         Array.from(path.children).forEach((cv,i)=>cv.classList.toggle("lit",i<peak));
         const current=path.children[peak-1];
         if(current&&(firstLook||current.getBoundingClientRect().right>path.getBoundingClientRect().right)){
@@ -10595,7 +10604,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       $("moon-content").hidden=true;
       message("Готовим грядки…");
       try {
-        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=5"),readGame("/api/farm/moon-start",{version:4,restart:restartRun})]);
+        const [engine,data]=await Promise.all([import("./moon2047.mjs?v=6"),readGame("/api/farm/moon-start",{version:5,restart:restartRun})]);
         if (current!==epoch || !active()) return;
         if (!data.run) throw new Error(data.error || "Не удалось начать игру");
         if(restartRun&&restartRun!==data.run){

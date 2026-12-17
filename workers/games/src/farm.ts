@@ -3565,21 +3565,22 @@ async function drawMoonPlants(previous: string[]) {
 }
 
 // До миграции список определялся только версией партии.
-const moonLineup = (run: string, saved?: string): string[] => saved ? JSON.parse(saved) : /^v[234]:/.test(run) ? moonDouble : moonOriginal;
+const moonLineup = (run: string, saved?: string): string[] => saved ? JSON.parse(saved) : /^v[2345]:/.test(run) ? moonDouble : moonOriginal;
 
-const moonRunPattern = /^(?:v[234]:)?[a-f0-9-]{36}$/;
+const moonRunPattern = /^(?:v[2345]:)?[a-f0-9-]{36}$/;
 
-export async function moonStart(u: any, version = 4, restart?: unknown) {
+export async function moonStart(u: any, version = 5, restart?: unknown) {
   if(version<4)return { error: "Обнови игру, чтобы открыть новую партию." };
   if(restart!=null && (typeof restart!=="string" || !moonRunPattern.test(restart))){
     return { error: "Неизвестная партия" };
   }
   const readRound = async () => (await q("SELECT run,seed,lineup,reward FROM f_moon2047 WHERE user=?", [u.id]))[0];
   let round = await readRound();
+  if (version < 5 && round?.[0]?.startsWith("v5:")) return { error: "Обнови игру, чтобы продолжить партию." };
   if (!round || round[3] || round[0]===restart) {
     const ids = await drawMoonPlants(round ? moonLineup(round[0],round[2]) : []);
     if (!ids) return { error: "Не удалось подобрать сорта Гербария" };
-    const run = "v4:" + crypto.randomUUID();
+    const run = (version === 5 ? "v5:" : "v4:") + crypto.randomUUID();
     const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
     await q(`INSERT INTO f_moon2047 (user,run,seed,lineup) VALUES (?,?,?,?)
       ON CONFLICT(user) DO UPDATE SET run=excluded.run, seed=excluded.seed, lineup=excluded.lineup, reward=NULL

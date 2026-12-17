@@ -4,7 +4,8 @@ export const expandAgainAt = 11;
 export const originalLimit = 11;
 export const maxLevel = 36 + 3; // 36 клеток, самый высокий выпадающий уровень — третий.
 
-export function spawnLevel(peak, roll) {
+export function spawnLevel(peak, roll, boosted = true) {
+  if (boosted && peak >= 14) return roll < .30 ? 3 : 2;
   if (peak >= 6 && roll < .05) return 3;
   if (peak >= 3 && roll < (peak >= 6 ? .20 : .10)) return 2;
   return 1;
@@ -22,14 +23,14 @@ function sow(game) {
   for (let i=0; i<game.cells.length; i++) {
     if (!game.cells[i] && slot-- === 0) {
       game.born=i;
-      game.cells[i]=spawnLevel(game.peak,game.seed / 4294967296);
+      game.cells[i]=spawnLevel(game.peak,game.seed / 4294967296,game.boosted);
       return;
     }
   }
 }
 
-export function start(seed, legacy=false, threshold=expandAt, staged=false) {
-  const game = { cells: Array(16).fill(0), size:4, legacy, threshold:legacy ? originalLimit : threshold, staged, seed, peak:1, moves:"", done:false };
+export function start(seed, legacy=false, threshold=expandAt, staged=false, boosted=false) {
+  const game = { cells: Array(16).fill(0), size:4, legacy, threshold:legacy ? originalLimit : threshold, staged, boosted, seed, peak:1, moves:"", done:false };
   sow(game);
   sow(game);
   return game;
@@ -45,9 +46,10 @@ function lines(size) {
 const boards = {4:lines(4), 5:lines(5), 6:lines(6)};
 
 export function replayRun(seed, moves, run) {
-  const staged=run.startsWith("v4:");
-  const legacy=!/^v[234]:/.test(run);
-  return replay(seed,moves,legacy,staged||run.startsWith("v3:")?expandAt:originalLimit,staged);
+  const boosted=run.startsWith("v5:");
+  const staged=boosted || run.startsWith("v4:");
+  const legacy=!/^v[2345]:/.test(run);
+  return replay(seed,moves,legacy,staged||run.startsWith("v3:")?expandAt:originalLimit,staged,boosted);
 }
 
 // При проверке длинной записи не создаём объекты для анимации каждого хода.
@@ -110,9 +112,9 @@ export function move(game,dir) {
   return step;
 }
 
-export function replay(seed,moves,legacy=false,threshold=expandAt, staged=false) {
+export function replay(seed,moves,legacy=false,threshold=expandAt, staged=false, boosted=false) {
   if (typeof moves!=="string" || (legacy && moves.length>8192)) return null;
-  const game=start(seed,legacy,threshold,staged);
+  const game=start(seed,legacy,threshold,staged,boosted);
   let scratch=Array(16);
   for (let i=0;i<moves.length;i++) {
     const prev=game.cells;

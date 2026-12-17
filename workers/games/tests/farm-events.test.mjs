@@ -353,7 +353,7 @@ test("2047 — повтор входа, рост цен, проверка ход
   ];
   const insert = db.prepare("INSERT INTO f_strains (id,name,genes,created) VALUES (?,?,?,?)");
   for (const [id,name,genes] of catalog) insert.run(id,name,JSON.stringify(genes),START);
-  const s = await farm.moonStart(player);
+  const s = await farm.moonStart(player,4);
   assert.deepEqual(s.plants.map(p => p.id),catalog.map(r => r[0]));
   assert.deepEqual(await farm.moonStart(player),s);
   assert.ok((await farm.moonStart(player,3)).error);
@@ -393,6 +393,8 @@ test("2047 — повтор входа, рост цен, проверка ход
       insert.run(flag+i,name,JSON.stringify({...genes,[flag]:true}),START);
   }
   const varied = await farm.moonStart(player);
+  assert.match(varied.run,/^v5:/);
+  assert.ok((await farm.moonStart(player,4,varied.run)).error);
   assert.deepEqual(varied.plants.slice(0,3).map(p=>p.id),["hnew0","hnew1","hnew2"]);
   insert.run("hlater","Ещё один сорт",JSON.stringify(catalog[0][2]),START);
   assert.deepEqual(await farm.moonStart(player),varied);
@@ -404,10 +406,10 @@ test("2047 — повтор входа, рост цен, проверка ход
   assert.notEqual(abandoned.run,varied.run);
   assert.notEqual(abandoned.plants[0].id,varied.plants[0].id);
   assert.ok((await farm.moonStart(player,4,"invalid")).error);
-  const second = await farm.moonStart(player,4,abandoned.run);
+  const second = await farm.moonStart(player,5,abandoned.run);
   assert.notEqual(second.run,abandoned.run);
   assert.notEqual(second.plants[0].id,abandoned.plants[0].id);
-  assert.deepEqual(await farm.moonStart(player,4,abandoned.run),second);
+  assert.deepEqual(await farm.moonStart(player,5,abandoned.run),second);
   assert.equal((await farm.moonFinish(player,abandoned.run,"",true)).stale,true);
   assert.equal(db.prepare("SELECT sum(count) AS n FROM f_inv WHERE user=?").get(player.id).n,32);
   assert.equal(db.prepare("SELECT count(*) AS n FROM f_moon_outbox").get().n,2);
@@ -594,4 +596,39 @@ test("2047 — v4 расширяется на 9-й и 11-й ступени, v3 �
     if(g.size===5)assert.equal(replayRun(49,g.moves,"v3:demo").size,6);
   }
   assert.deepEqual(expansions,[[9,5],[11,6]]);
+});
+
+
+test("2047 — v5 меняет выпадение на ходе открытия 14-й ступени, v4 сохраняет прежние правила",()=>{
+  const distribution=(peak,boosted)=>{
+    const counts=[0,0,0];
+    for(let i=0;i<100;i++) counts[spawnLevel(peak,i/100,boosted)-1]++;
+    return counts;
+  };
+  assert.deepEqual(distribution(13,true),[80,15,5]);
+  assert.deepEqual(distribution(14,true),[0,70,30]);
+  assert.deepEqual(distribution(38,true),[0,70,30]);
+  assert.deepEqual(distribution(14,false),[80,15,5]);
+  for(const version of [4,5]){
+    const game=replayRun(2047,"","v"+version+":demo");
+    game.size=6;
+    game.cells=[13,13,...Array(34).fill(0)];
+    game.peak=13;
+    game.seed=12345;
+    assert.ok(move(game,0));
+    assert.equal(game.peak,14);
+    assert.equal(game.cells[game.born],version===5?2:1);
+  }
+});
+
+test("2047 — запись v5 воспроизводится после 200 выпадений с 14-й ступени",()=>{
+  const run="v5:demo", game=replayRun(49,"",run);
+  let count=0;
+  for(let i=0;i<10000&&!game.done&&count<200;i++){
+    if(!move(game,i%4)||game.peak<14)continue;
+    assert.ok([2,3].includes(game.cells[game.born]));
+    count++;
+  }
+  assert.equal(count,200);
+  assert.deepEqual(replayRun(49,game.moves,run),game);
 });
