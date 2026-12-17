@@ -166,7 +166,7 @@ async function dropVinyl(user: number, chance: number) {
 // ---------- сорта ----------
 // Цена в лавке и «редкость» сорта считаются по свойствам: урожай, шанс пластинки, особое свойство, поколение.
 const SEED_PRICE = { minimum: 3, dust: 0.5, vinyl: 120, bonus: 15, generation: 2 };
-function priceOf(s: Strain) {
+function priceOf(s: Pick<Strain,"dust"|"vinyl"|"bonus"|"gen">) {
   const p = SEED_PRICE;
   return Math.max(p.minimum, Math.round(s.dust * p.dust + s.vinyl * p.vinyl + (s.bonus ? p.bonus : 0) + s.gen * p.generation));
 }
@@ -3517,8 +3517,55 @@ const moonDouble = [
   "h1eb7fbf232", // 74323143471 · Щедрый туманный кактус
 ];
 
-// Старые UUID без префикса по-прежнему дают тот же сорт, который показан на поле.
-const moonLineup = (run: string) => /^v[234]:/.test(run) ? moonDouble : moonOriginal;
+// Проверяем цепочку с конца, чтобы случайный выбор не завёл в тупик на редких ступенях.
+type MoonOption = { id: string; dust: number; icon: string; rare: boolean };
+async function drawMoonPlants(previous: string[]) {
+  const prices = [5,10,20,40,80,160,320,637,1274,2552,5104,10194,20376,40449,80716,
+    162010,322196,640179,1270906,2240798,3909823,6815406,11876084,20665044,35648485,
+    60953133,104038685,178108007,306806072,527400739,910792587,1566439905,2694899170,
+    4666558311,8064364837,14088006813,23505573661,41838570847,74323143471];
+  const bounds = prices.map((price,i) => {
+    const delta = i < 5 ? 0 : Math.floor(price * .02);
+    return [price - delta, price + delta];
+  });
+  // 39 диапазонов по индексу, без обхода всего Гербария.
+  const rows = await q(`SELECT b.key,s.id,json_extract(s.genes,'$.dust'),json_extract(s.genes,'$.shape'),
+      json_extract(s.genes,'$.color'),json_extract(s.genes,'$.bonus'),
+      json_extract(s.genes,'$.vinyl'),json_extract(s.genes,'$.gen')
+    FROM json_each(?) b CROSS JOIN f_strains s
+    WHERE json_extract(s.genes,'$.dust') BETWEEN json_extract(b.value,'$[0]') AND json_extract(b.value,'$[1]')
+      AND COALESCE(json_extract(s.genes,'$.myth'),0)=0
+      AND COALESCE(json_extract(s.genes,'$.hidden'),0)=0
+      AND COALESCE(json_extract(s.genes,'$.odd'),0)=0`, [JSON.stringify(bounds)]);
+  const pools: MoonOption[][] = prices.map(() => []);
+  for (const [level,id,dust,shape,color,bonus,vinyl,gen] of rows) {
+    const tier = tierOf(priceOf({dust,vinyl,bonus,gen}));
+    pools[level].push({id,dust,icon:shape+":"+color,rare:tier==="epic" || tier==="legendary"});
+  }
+  // В верхней части Гербария промежутки между реальными ценами больше.
+  const fits = (a: MoonOption,b: MoonOption,i: number) =>
+    Math.abs(b.dust-2*a.dust) <= 2*a.dust*(i < 19 ? .02 : .17);
+  for (let i=pools.length-2;i>=0;i--) {
+    pools[i] = pools[i].filter(a=>pools[i+1].some(b=>fits(a,b,i+1)));
+  }
+  if (!pools[0].length) return null;
+  const picked: MoonOption[] = [];
+  const prefer = (items: MoonOption[], test: (p: MoonOption)=>boolean) => {
+    const subset = items.filter(test);
+    return subset.length ? subset : items;
+  };
+  for (const [i,pool] of pools.entries()) {
+    let options = i ? pool.filter(b=>fits(picked[i-1],b,i)) : pool;
+    options = prefer(options,p=>p.id!==previous[i]);
+    options = prefer(options,p=>!picked.some(other=>other.icon===p.icon));
+    if (Math.random()<.15) options = prefer(options,p=>p.rare);
+    picked.push(options[Math.floor(Math.random()*options.length)]);
+  }
+  return picked.map(p=>p.id);
+}
+
+// До миграции список определялся только версией партии.
+const moonLineup = (run: string, saved?: string): string[] => saved ? JSON.parse(saved) : /^v[234]:/.test(run) ? moonDouble : moonOriginal;
 
 const moonRunPattern = /^(?:v[234]:)?[a-f0-9-]{36}$/;
 
@@ -3527,13 +3574,20 @@ export async function moonStart(u: any, version = 4, restart?: unknown) {
   if(restart!=null && (typeof restart!=="string" || !moonRunPattern.test(restart))){
     return { error: "Неизвестная партия" };
   }
-  const run = ("v"+version+":") + crypto.randomUUID();
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
-  await q(`INSERT INTO f_moon2047 (user,run,seed) VALUES (?,?,?)
-    ON CONFLICT(user) DO UPDATE SET run=excluded.run, seed=excluded.seed, reward=NULL
-    WHERE reward IS NOT NULL OR (reward IS NULL AND f_moon2047.run = ?)`, [u.id, run, seed, restart ?? null]);
-  const [[active, initial]] = await q("SELECT run,seed FROM f_moon2047 WHERE user=?", [u.id]);
-  const moonIds = moonLineup(active);
+  const readRound = async () => (await q("SELECT run,seed,lineup,reward FROM f_moon2047 WHERE user=?", [u.id]))[0];
+  let round = await readRound();
+  if (!round || round[3] || round[0]===restart) {
+    const ids = await drawMoonPlants(round ? moonLineup(round[0],round[2]) : []);
+    if (!ids) return { error: "Не удалось подобрать сорта Гербария" };
+    const run = "v4:" + crypto.randomUUID();
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+    await q(`INSERT INTO f_moon2047 (user,run,seed,lineup) VALUES (?,?,?,?)
+      ON CONFLICT(user) DO UPDATE SET run=excluded.run, seed=excluded.seed, lineup=excluded.lineup, reward=NULL
+      WHERE reward IS NOT NULL OR (reward IS NULL AND f_moon2047.run = ?)`, [u.id, run, seed, JSON.stringify(ids), restart ?? null]);
+    round = await readRound();
+  }
+  const [active, initial, saved] = round;
+  const moonIds = moonLineup(active,saved);
   const catalog = await strains(moonIds);
   if (moonIds.some(id => !catalog[id])) return { error: "Не удалось загрузить сорта Гербария" };
   const plants = moonIds.map(id => {
@@ -3545,14 +3599,14 @@ export async function moonStart(u: any, version = 4, restart?: unknown) {
 
 export async function moonFinish(u: any, run: unknown, moves: unknown, claim = false) {
   if (typeof run !== "string" || !moonRunPattern.test(run)) return { error: "Неизвестная партия" };
-  const receipt = "SELECT seed,reward FROM f_moon2047 WHERE user=? AND run=?";
+  const receipt = "SELECT seed,reward,lineup FROM f_moon2047 WHERE user=? AND run=?";
   const args = [u.id, run];
   const [row] = await q(receipt, args);
   if (!row) return { error: "Партия уже сменилась. Начни новую игру.", stale: true };
   if (row[1]) return { reward: row[1] };
   const game = replayRun(row[0],moves,run);
   if (!game || (!game.done && !claim)) return { error: "Партия не завершена или запись ходов повреждена" };
-  const moonIds = moonLineup(run);
+  const moonIds = moonLineup(run,row[2]);
   const catalog = await strains(moonIds);
   const levels = [...new Set<number>(game.cells.filter(Boolean))];
   const plant = levels.map(n => catalog[moonIds[n-1]]).sort((a,b) => (b?.dust || 0) - (a?.dust || 0))[0];

@@ -396,8 +396,10 @@ CREATE TABLE IF NOT EXISTS f_moon2047 (
   user INTEGER PRIMARY KEY,
   run TEXT NOT NULL,
   seed INTEGER NOT NULL,
-  reward TEXT
+  reward TEXT,
+  lineup TEXT
 );
+CREATE INDEX IF NOT EXISTS f_strains_moon_dust ON f_strains(json_extract(genes, '$.dust'));
 
 CREATE TABLE IF NOT EXISTS f_moon_outbox (
   run TEXT PRIMARY KEY, user INTEGER NOT NULL, peak INTEGER NOT NULL,

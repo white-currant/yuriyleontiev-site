@@ -385,15 +385,32 @@ test("2047 — повтор входа, рост цен, проверка ход
   assert.equal(id,s.plants[g.peak-1].id);
   assert.equal(db.prepare("SELECT count(*) AS n FROM f_strains").get().n,2+maxLevel);
   assert.equal((await farm.strains([id]))[id].name,answers[0].reward);
+  // Новые гибриды на первых трёх ступенях. Мифические и скрытые исключены.
+  for (let i=0;i<3;i++) {
+    const [,name,genes] = catalog[i];
+    insert.run("hnew"+i,name+" II",JSON.stringify({...genes,color:"aurora"}),START);
+    for (const flag of ["myth","hidden","odd"])
+      insert.run(flag+i,name,JSON.stringify({...genes,[flag]:true}),START);
+  }
+  const varied = await farm.moonStart(player);
+  assert.deepEqual(varied.plants.slice(0,3).map(p=>p.id),["hnew0","hnew1","hnew2"]);
+  insert.run("hlater","Ещё один сорт",JSON.stringify(catalog[0][2]),START);
+  assert.deepEqual(await farm.moonStart(player),varied);
+  const opening = replayRun(varied.seed,"",varied.run);
+  const expected = varied.plants[opening.peak-1];
+  assert.equal((await farm.moonFinish(player,varied.run,"",true)).reward,expected.name);
+  assert.equal(db.prepare("SELECT count FROM f_inv WHERE user=? AND strain=?").get(player.id,expected.id).count,1);
   const abandoned = await farm.moonStart(player);
-  assert.notEqual(abandoned.run,s.run);
+  assert.notEqual(abandoned.run,varied.run);
+  assert.notEqual(abandoned.plants[0].id,varied.plants[0].id);
   assert.ok((await farm.moonStart(player,4,"invalid")).error);
   const second = await farm.moonStart(player,4,abandoned.run);
   assert.notEqual(second.run,abandoned.run);
+  assert.notEqual(second.plants[0].id,abandoned.plants[0].id);
   assert.deepEqual(await farm.moonStart(player,4,abandoned.run),second);
   assert.equal((await farm.moonFinish(player,abandoned.run,"",true)).stale,true);
-  assert.equal(db.prepare("SELECT sum(count) AS n FROM f_inv WHERE user=?").get(player.id).n,31);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM f_moon_outbox").get().n,1);
+  assert.equal(db.prepare("SELECT sum(count) AS n FROM f_inv WHERE user=?").get(player.id).n,32);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM f_moon_outbox").get().n,2);
   assert.ok((await finish()).error);
   const partial = replayRun(second.seed,"",second.run);
   while (partial.peak < 3) {
