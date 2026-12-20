@@ -1,0 +1,29 @@
+name: Check portfolio catalog
+
+on:
+  push:
+    paths: &portfolio_paths
+      - index.html
+      - commission/index.html
+      - films.js
+      - featured.js
+      - releases.js
+      - scripts/render_portfolio_catalog.mjs
+      - workers/portfolio-agent/**
+      - .github/workflows/check-portfolio.yml
+  pull_request:
+    paths: *portfolio_paths
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/render_portfolio_catalog.mjs --check
+      - run: node --test workers/portfolio-agent/pilot.test.mjs

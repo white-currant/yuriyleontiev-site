@@ -5,6 +5,7 @@
 ## Official pages
 
 - [Biography and portfolio](https://yuriyleontiev.music/): Selected film and web series scores, releases and press details.
+- [Films and series](https://yuriyleontiev.music/#films-head), [soundtracks](https://yuriyleontiev.music/#scores-head) and [other releases](https://yuriyleontiev.music/#releases-head): Titles, credits and listening links published in the HTML without JavaScript.
 - [Commissions and licensing](https://yuriyleontiev.music/commission/): Music samples, project briefs and licensing inquiries. Email notes@yuriyleontiev.music.
 - [GitHub profile](https://github.com/white-currant): Music credits and macOS tools for audio and video.
 

@@ -41,12 +41,15 @@ function asBlockList({ prefixes }) {
   return allowlist;
 }
 
-export function createPilot(homepage, forward = fetch, now = Date.now) {
-  // Keep visible copy, links and structured data identical to the public homepage.
-  const portfolio = homepage
+function lightweight(homepage) {
+  return homepage
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
     .replace(/<link rel="(?:stylesheet|preload)"[^>]*>/gi, '')
     .replace(/<script\b(?![^>]*type="application\/ld\+json")[^>]*>[\s\S]*?<\/script>/gi, '');
+}
+
+export function createPilot(homepage, forward = fetch, now = Date.now) {
+  const fallback = lightweight(homepage);
   const ranges = new Map();
 
   async function verified(request) {
@@ -87,7 +90,25 @@ export function createPilot(homepage, forward = fetch, now = Date.now) {
     }
 
     if (await verified(request)) {
-      return new Response(request.method === 'HEAD' ? null : portfolio, {
+      let html = null;
+      if (request.method === 'GET') {
+        html = fallback;
+        try {
+          // Read the published catalog so daily releases do not require redeploying this Worker.
+          const origin = await forward(request, {
+            cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(2500),
+          });
+          if (origin.ok && /^text\/html\b/i.test(origin.headers.get('Content-Type') ?? '')) {
+            const current = await origin.text();
+            if (current.includes('<!-- catalog:films -->') &&
+                current.includes('<!-- catalog:scores -->') &&
+                current.includes('<!-- catalog:releases -->')) html = lightweight(current);
+          }
+        } catch {
+          // The checked-in snapshot still includes the catalog when the origin is down.
+        }
+      }
+      return new Response(html, {
         headers: {
           ...cacheHeaders,
           'Content-Type': 'text/html; charset=utf-8',

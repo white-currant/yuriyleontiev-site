@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { createPilot } from './pilot.mjs';
 
 const home = 'https://yuriyleontiev.music/';
@@ -20,7 +21,7 @@ function request(agent, ip = '192.0.2.4', {
   return req;
 }
 
-function setup() {
+function setup(origin = portfolio) {
   const feeds = new Map([
     ['https://openai.com/searchbot.json', { prefixes: [{ ipv4Prefix: '203.0.113.96/28' }] }],
     ['https://openai.com/chatgpt-user.json', {
@@ -37,7 +38,8 @@ function setup() {
     if (typeof target === 'string') {
       return feeds.has(target) ? Response.json(feeds.get(target)) : new Response(null, { status: 503 });
     }
-    return new Response(target.method === 'HEAD' ? null : portfolio, {
+    if (origin instanceof Error) throw origin;
+    return new Response(target.method === 'HEAD' ? null : origin, {
       headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=600' },
     });
   }, () => time);
@@ -145,5 +147,46 @@ test('static pages agree on the composer, work links and canonical URLs', () => 
     for (const { item } of graph(order).find(node => node['@type'] === 'ItemList').itemListElement) {
       assert.ok(body.includes('href="' + item.url + '"'), item.name);
     }
+  }
+});
+
+
+test('the verified agent gets all films and releases as visible static cards and links', async () => {
+  const { serve } = setup();
+  const html = await (await serve(request(chatgpt, '192.0.2.40'))).text();
+  const window = {};
+  for (const file of ['films.js', 'releases.js']) {
+    runInNewContext(readFileSync(new URL('../../' + file, import.meta.url), 'utf8'), { window });
+  }
+  const body = id => {
+    assert.ok(html.includes(`<section class="reel" id="${id}">`), id);
+    return html.split(`<!-- catalog:${id} -->`)[1].split(`<!-- /catalog:${id} -->`)[0];
+  };
+  assert.equal((body('films').match(/<article/g) || []).length, window.FILMS.length);
+  for (const f of window.FILMS) {
+    assert.ok(body('films').includes(f.title.replace(/\s+/g, ' ')), f.title);
+    assert.ok(body('films').includes(encodeURI(f.url)) || body('films').includes(f.url), f.url);
+  }
+  const esc = s => s.replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[c]);
+  const scores = body('scores'), releases = body('releases');
+  assert.equal(((scores + releases).match(/<article/g) || []).length, window.RELEASES.length);
+  for (const r of window.RELEASES) {
+    const section = r.kind === 'score' ? scores : releases;
+    assert.ok(section.includes(esc(r.title)), r.title);
+    for (const l of r.links) assert.ok(section.includes(`href="${esc(l.url)}"`), l.url);
+  }
+  assert.ok(scores.includes('youtube.com/watch?v=zf96bI-HJZg'), 'featured extras remain available');
+});
+
+test('uses the current published catalog and falls back to the bundled one if needed', async () => {
+  const req = () => request(chatgpt, '192.0.2.40');
+  const current = portfolio.replaceAll('Workshop 47, Vol. 3', 'Updated Catalog Title');
+  const response = await setup(current).serve(req());
+  assert.match(await response.text(), /Updated Catalog Title/);
+  for (const missing of [new Error('origin unavailable'), '<html>old origin without catalog</html>']) {
+    const fallback = await setup(missing).serve(req());
+    assert.match(await fallback.text(), /Workshop 47, Vol\. 3/);
   }
 });

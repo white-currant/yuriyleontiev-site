@@ -1,6 +1,6 @@
 # Пилот выдачи портфолио для агентов
 
-Worker на точной главной https://yuriyleontiev.music/ передаёт ответ GitHub Pages. Для подтверждённых OAI-SearchBot, ChatGPT-User и PerplexityBot он отдаёт копию того же index.html без стилей, предзагрузки и исполняемых скриптов. Текст, ссылки и JSON-LD сохранены. При изменении главной нужно пересобрать Worker. Страница /commission/ обслуживается GitHub Pages.
+Worker на точной главной https://yuriyleontiev.music/ передаёт ответ GitHub Pages. Для подтверждённых OAI-SearchBot, ChatGPT-User и PerplexityBot он отдаёт копию того же index.html без стилей, предзагрузки и исполняемых скриптов. Текст, ссылки и JSON-LD сохранены. Worker берёт актуальный каталог из опубликованной главной, а если она недоступна, использует копию из сборки. Фильмы, саундтреки и релизы уже находятся в HTML и не зависят от JavaScript. Изменения в `films.js`, `featured.js` или `releases.js` требуют обновить HTML командой `node scripts/render_portfolio_catalog.mjs`; для загрузок релизов это делает ежедневный workflow. Страница /commission/ обслуживается GitHub Pages.
 
 Проверка сопоставляет User-Agent и `CF-Connecting-IP` с отдельным списком каждого поставщика. Списки обновляются при первом подходящем запросе в экземпляре Worker и затем раз в час, если поступают такие запросы. Пока список недоступен или невалиден, посетитель получает обычный сайт. Оба ответа на главной возвращаются с `no-store` для браузера и CDN. Worker не сохраняет HTML в Cache API.
 
@@ -17,6 +17,7 @@ Worker на точной главной https://yuriyleontiev.music/ перед�
 Из корня репозитория запусти:
 
 ```sh
+node scripts/render_portfolio_catalog.mjs --check
 node --test workers/portfolio-agent/pilot.test.mjs
 npx wrangler@4.166.0 deploy --dry-run --config workers/portfolio-agent/wrangler.toml
 ```
@@ -27,7 +28,7 @@ npx wrangler@4.166.0 deploy --dry-run --config workers/portfolio-agent/wrangler.
 2. Убедись, что GitHub Pages отдал действительный сертификат для `yuriyleontiev.music`. В Cloudflare выбери **SSL/TLS → Overview → Full (strict)** и включи **Proxied** для веб-записей корневого домена, сохраняя их назначения на GitHub Pages. Сверь сайт и `www` до добавления Worker. Для проверки IP оставь **Pseudo IPv4** в режиме, который не перезаписывает `CF-Connecting-IP`, и сохрани заголовки IP посетителя. [Режим Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) · [HTTP-заголовки Cloudflare](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
 3. Опубликуй согласованные изменения сайта через обычный процесс GitHub Pages и проверь прямое открытие `/commission/`. Убедись, что для главной нет правила, принудительно кэширующего HTML. Если такое правило есть, исключи корневой путь из него или добавь для него **Cache eligibility → Bypass cache**.
 4. Из корня репозитория выполни `npx wrangler@4.166.0 deploy --config workers/portfolio-agent/wrangler.toml`. Затем открой **Workers & Pages → yuriy-portfolio-agent → Settings → Domains & Routes → Add → Route**. Выбери зону `yuriyleontiev.music`, введи точный шаблон `https://yuriyleontiev.music/` и выбери **Fail open** в настройках маршрута. Сохрани маршрут. Точный шаблон охватывает только HTTPS-главную без строки запроса. [Настройка маршрута](https://developers.cloudflare.com/workers/configuration/routing/routes/) · [Fail open и дневной лимит](https://developers.cloudflare.com/workers/platform/limits/#daily-requests)
-5. С обычного IP сравни ответы браузера и запросов ниже. На главной все три запроса должны получить портфолио с `Cache-Control: private, no-store`, а прямой путь Commission должен открыть страницу на GitHub Pages. На запросе от реального адреса из официального списка облегченную версию можно подтвердить по `X-Portfolio-Variant: commission`. При отсутствии таких запросов проверь, не блокируют ли выбранных агентов правила AI Crawl Control или Bot Fight Mode. [Рекомендации Perplexity для Cloudflare WAF](https://docs.perplexity.ai/docs/resources/perplexity-crawlers#cloudflare-waf)
+5. С обычного IP сравни ответы браузера и запросов ниже. На главной все три запроса должны получить портфолио с `Cache-Control: private, no-store`, а прямой путь Commission должен открыть страницу на GitHub Pages. На запросе от реального адреса из официального списка облегченную версию можно подтвердить по `X-Portfolio-Variant: portfolio`. При отсутствии таких запросов проверь, не блокируют ли выбранных агентов правила AI Crawl Control или Bot Fight Mode. [Рекомендации Perplexity для Cloudflare WAF](https://docs.perplexity.ai/docs/resources/perplexity-crawlers#cloudflare-waf)
 
    ```sh
    curl -fsSI https://yuriyleontiev.music/
