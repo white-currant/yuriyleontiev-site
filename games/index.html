@@ -11,7 +11,7 @@
   // Свежая версия без ожидания кэша: Телеграм и сайт держат страницу до 10 минут и дольше.
   // Спрашиваем номер версии в обход кэша; если на сайте новее — перезагружаемся на неё (данные Телеграма в #… сохраняются).
   (function () {
-    var BUILD = "202612171937";
+    var BUILD = "202612300000";
     function check() {
       if (document.body && document.body.dataset.screen === "moon") return;
       try {
@@ -7317,11 +7317,10 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
   }
   function orderedInventorySeeds(groups, mode) {
     if (!mode) return groups;
-    // Первые четыре группы привязаны к слотам под фермой и остаются на своих местах.
-    var fixed = groups.slice(0, 4), rest = groups.slice(4), strains = F.state.strains;
+    var sorted = groups.slice(), strains = F.state.strains;
     if (mode.startsWith("color:")) {
       var color = mode.slice(6);
-      rest = rest.filter(function (g) { return strains[g.key].color === color; });
+      sorted = sorted.filter(function (g) { return strains[g.key].color === color; });
       mode = "newest";
     }
     var date = function (st) { return st.created || 0; };
@@ -7329,14 +7328,14 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       : mode.startsWith("water_") ? thirstOf
       : function (st) { return st.base ? st.cost : st.price; };
     var direction = mode.endsWith("_asc") ? 1 : -1;
-    rest.sort(function (a, b) {
+    sorted.sort(function (a, b) {
       var x = strains[a.key], y = strains[b.key];
       var newest = date(y) - date(x);
       if (mode === "newest") return newest;
       if (mode === "oldest") return Number(!date(x)) - Number(!date(y)) || -newest;
       return (metric(x) - metric(y)) * direction || newest;
     });
-    return fixed.concat(rest);
+    return sorted;
   }
   // перетаскивание ячеек в большом инвентаре: потянул семя — оно едет за пальцем, отпустил над другой ячейкой — они поменялись местами; туда
   // перетаскивание ячеек в большом инвентаре (его правка 2026-11-17): по ячейкам можно листать пальцем; чтобы поднять ячейку —
@@ -8460,6 +8459,11 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
         if (favOnly) seeds = seeds.filter(groupFav);             // «только избранное»
         if (fb) fb.classList.toggle("on", favOnly);
         if (favOnly && !seeds.length && !groups.some(groupFav)) { var e0 = el("div", "sub", "В избранном пока ничего нет. Открой карточку семени и нажми звёздочку слева вверху."); e0.style.gridColumn = "1 / -1"; grid.appendChild(e0); }
+        if (!seeds.length && (F.invSort || "").startsWith("color:") && (!favOnly || groups.some(groupFav))) {
+          var empty = el("div", "sub", "Семян такой расцветки нет.");
+          empty.style.gridColumn = "1 / -1";
+          grid.appendChild(empty);
+        }
         var cells = 0;
         seeds.forEach(function (g) {
           var n = g.key === "anomaly" ? Math.max(1, g.total) : 1;                // странное — каждое семя в своей ячейке
@@ -8478,7 +8482,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
         // первые четыре — те, что в полоске под фермой: жёлтая рамка вокруг них (его решение 2026-11-15)
         requestAnimationFrame(function () {
           var sl = grid.querySelectorAll(".slot"), old = grid.querySelector(".hot4"); if (old) old.remove();
-          var n = favOnly ? 0 : Math.min(4, seeds.length); if (!n) return;   // в «только избранном» полоску под фермой не обводим
+          var n = favOnly || F.invSort ? 0 : Math.min(4, seeds.length); if (!n) return;   // обводка только в ручном порядке
           var g = grid.getBoundingClientRect(), a = sl[0].getBoundingClientRect(), z = sl[n - 1].getBoundingClientRect(), f = el("div", "hot4");
           f.style.left = (a.left - g.left - 7) + "px"; f.style.top = (a.top - g.top - 7) + "px";
           f.style.width = (z.right - a.left + 14) + "px"; f.style.height = (a.height + 14) + "px"; grid.appendChild(f);
@@ -9493,11 +9497,13 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
           wares.push({ key: key, icon: itemIconOf(o.item), tag: "✦ " + formatGameNumber(o.price), qty: "×" + formatGameNumber(o.count), seller: o.seller, have: ownItems(o.item) });
           act[key] = function () {
             var d = infoBox(box, itemName(o.item), ["Продаёт " + o.seller + ". Ляжет к тебе в амбар.", "В пыль в амбаре — ✦ " + formatGameNumber(it.dust) + "." + (satOfItem(o.item) ? " " + satTxt(o.item) : "")]);
-            var acts = el("div", "invacts"), b = btn("Купить за ✦ " + formatGameNumber(o.price), "", function () {
-              if (!hasBuild(F.state, "barn")) { haptic("error"); return toast("Урожай и блюда кладут в амбар — сначала построй его"); }
-              buyWare(b, o.pub, o.item, "item", o.price, "+1 в амбар", "Куплено: " + itemName(o.item).toLowerCase() + " — в амбаре");
+            if (!hasBuild(F.state, "barn")) {
+              d.appendChild(el("p", "sub", "Сначала построй амбар."));
+              return;
+            }
+            purchaseQuantityControls(d, o.count, o.price, function (b, n) {
+              buyWare(b, o.pub, o.item, "item", o.price, "+" + n + " в амбар", "Куплено: " + itemName(o.item) + " ×" + n, n);
             });
-            acts.appendChild(b); d.appendChild(acts);
           };
         });
       }
@@ -9589,7 +9595,7 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
     else { d.insertBefore(el("div", "sub", "Оба странных растения уже растут — третьему места нет."), d.lastChild); if (b) b.disabled = true; }
   }
   function seedQuantity(n) { return "+" + n + " " + plural(n, "семя", "семени", "семян"); }
-  function seedPurchaseControls(box, count, price, buy, st, bonuses) {
+  function purchaseQuantityControls(box, count, price, buy) {
     var qty = el("div"); box.appendChild(qty);
     qtyBox(qty, {
       max: function () { return Math.min(count, Math.floor(((F.state && F.state.dust) || 0) / price), Math.floor(Number.MAX_SAFE_INTEGER / price)); },
@@ -9599,6 +9605,10 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
         run: function (n, b) { buy(b, n); return false; }
       }]
     });
+    return qty;
+  }
+  function seedPurchaseControls(box, count, price, buy, st, bonuses) {
+    var qty = purchaseQuantityControls(box, count, price, buy);
     box.appendChild(btn("Подробнее", "ghost", function () {
       seedSheet(st, bonuses ? { foreign: true, bonuses: bonuses, buyLabel: "К выбору количества", buy: function () {
         qty.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -10018,11 +10028,13 @@ button[aria-pressed=true] .mute,button[aria-pressed=false] .waves{display:none}
       wares.push({ key: "i:" + x.item, icon: itemIconOf(x.item), tag: "✦ " + formatGameNumber(x.price), qty: "×" + formatGameNumber(x.count) });
       act["i:" + x.item] = function () {
         var d = infoBox(box, itemName(x.item), [(catOf(x.item) === "food" ? "Блюда" : catOf(x.item) === "fert" ? "Удобрение" : "Урожай") + " · ляжет к тебе в амбар", "В пыль в амбаре — ✦ " + formatGameNumber(it.dust) + "." + (satOfItem(x.item) ? " " + satTxt(x.item) : "")]);
-        var a = el("div", "invacts"), b = btn("Купить за ✦ " + formatGameNumber(x.price), "", function () {
-          if (!hasBuild(F.state, "barn")) { haptic("error"); return toast("Урожай и блюда кладут в амбар — сначала построй его"); }
-          buyHere(b, x.item, "item", x.price, "Куплено: " + itemName(x.item).toLowerCase() + " — в амбаре");
+        if (!hasBuild(F.state, "barn")) {
+          d.appendChild(el("p", "sub", "Сначала построй амбар."));
+          return;
+        }
+        purchaseQuantityControls(d, x.count, x.price, function (b, n) {
+          buyHere(b, x.item, "item", x.price, "Куплено: " + itemName(x.item) + " ×" + n, n);
         });
-        a.appendChild(b); d.appendChild(a);
       };
     });
     if (!wares.length) { box.appendChild(el("div", "farm-note left", "Сосед пока ничего не продаёт.")); return; }

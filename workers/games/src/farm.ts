@@ -2622,29 +2622,43 @@ export async function listItem(u: any, item: string, delta: number, selected?: u
   }
   return { farm: await farmState(u) };
 }
-async function buyItem(u: any, seller: number, pub: string, item: string, myName: string, expectedPrice?: number) {
-  if (item === "p:fert" && !dgOpen()) return { error: "Такого товара нет" };                 // пока подземелье скрыто — удобрение не купить
+async function buyItem(u: any, seller: number, pub: string, item: string, myName: string, n: number, expectedPrice?: number) {
+  if (item === "p:fert" && !dgOpen()) return { error: "Такого товара нет" };
   if (!(await q("SELECT 1 FROM f_builds WHERE user = ? AND kind = 'barn'", [u.id])).length) return { error: "Урожай и продукты кладут в амбар — сначала построй его" };
   const it = (await itemInfo([item])).info[item];
   if (!it) return { error: "Такого товара нет" };
-  const price = sellerPrice(stallPrice(it.dust), (await ownPrices(seller))[item]);
-  if (expectedPrice != null && price !== expectedPrice) return { error: "Цена изменилась. Проверь новую цену.", market_changed: true };
-  if (!(await q("UPDATE f_farms SET dust_context = ?, dust = dust - ? WHERE user = ? AND dust >= ? RETURNING 1", [dustContext("market_buy_item", { item, seller }), price, u.id, price])).length)
-    return { error: "Не хватает звёздной пыли" };
-  const [sale] = await q("UPDATE f_stall SET listed = listed - 1 WHERE user = ? AND item = ? AND listed > 0 RETURNING listed", [seller, item]);
-  if (!sale) {
-    await q("UPDATE f_farms SET dust_context = ?, dust = dust + ? WHERE user = ?", [dustContext("market_refund", { item, seller }), price, u.id]);
-    return { error: "Уже раскупили", market_changed: true };
-  }
-  await DB.batch([
-    DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust + ? WHERE user = ?").bind(dustContext("market_sell_item", { item, buyer: u.id }), price, seller),
-    DB.prepare("INSERT INTO f_barn (user, strain, count) VALUES (?, ?, 1) ON CONFLICT(user, strain) DO UPDATE SET count = count + 1").bind(u.id, item),
-    DB.prepare("INSERT INTO f_sales (seller, buyer_name, strain, price, at) VALUES (?, ?, ?, ?, ?)").bind(seller, myName, item, price, now()),
+  const [override] = await q("SELECT price FROM f_prices WHERE user = ? AND item = ?", [seller, item]);
+  const priceOverride = override ? Number(override[0]) : null;
+  const unitPrice = sellerPrice(stallPrice(it.dust), priceOverride);
+  if (expectedPrice != null && unitPrice !== expectedPrice) return { error: "Цена изменилась. Проверь новую цену.", market_changed: true };
+  const price = n * unitPrice;
+  if (!Number.isSafeInteger(price) || price < 1) return { error: "Слишком большая сумма покупки" };
+  // Резервируем весь лот и проводим расчёт в одной транзакции, как при покупке семян.
+  const [stock] = await DB.batch([
+    DB.prepare(`UPDATE f_stall SET listed = listed - ?1
+      WHERE user = ?2 AND item = ?3 AND listed >= ?1
+        AND EXISTS (SELECT 1 FROM f_farms WHERE user = ?4 AND dust >= ?5)
+        AND (SELECT price FROM f_prices WHERE user = ?2 AND item = ?3) IS ?6
+      RETURNING listed`).bind(n, seller, item, u.id, price, priceOverride),
+    DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust - ? WHERE user = ? AND changes() = 1")
+      .bind(dustContext("market_buy_item", { item, seller, n, unitPrice }), price, u.id),
+    DB.prepare("UPDATE f_farms SET dust_context = ?, dust = dust + ? WHERE user = ? AND changes() = 1")
+      .bind(dustContext("market_sell_item", { item, buyer: u.id, n, unitPrice }), price, seller),
+    DB.prepare(`INSERT INTO f_barn (user, strain, count) SELECT ?, ?, ? WHERE changes() = 1
+      ON CONFLICT(user, strain) DO UPDATE SET count = count + excluded.count`).bind(u.id, item, n),
+    DB.prepare(`INSERT INTO f_sales (seller, buyer_name, strain, price, at)
+      SELECT ?, ?, ?, ?, ? WHERE changes() = 1`).bind(seller, myName, item, price, now()),
   ]);
+  const sale = stock.results[0];
+  if (!sale) {
+    const [wallet] = await q("SELECT dust FROM f_farms WHERE user = ?", [u.id]);
+    if (Number(wallet?.[0]) < price) return { error: "Не хватает звёздной пыли" };
+    return { error: "Цена или остаток изменились. Проверь предложение.", market_changed: true };
+  }
   await blendBarn(u.id, [item]);
-  await logFeed("buy", u.id, seller, item);
-  if (item.includes("@") && !/@[grh]:/.test(item)) NORM_MEM.delete(u.id);   // купил товар старого формата — разложить сразу, не ждать полчаса
-  return { ok: true, price, remaining: Number(sale[0]), ...(await visit(u, pub)), farm: await farmState(u) };
+  await logFeed("buy", u.id, seller, item, n).catch((e) => console.error("item purchase feed", e));
+  if (item.includes("@") && !/@[grh]:/.test(item)) NORM_MEM.delete(u.id);
+  return { ok: true, price, remaining: Number(sale.listed), ...(await visit(u, pub)), farm: await farmState(u) };
 }
 
 async function buyListedSeeds(u: any, seller: number, pub: string, strain: string, myName: string, n: number, unitPrice: number, override: number | null) {
@@ -2682,12 +2696,12 @@ async function buyListedSeeds(u: any, seller: number, pub: string, strain: strin
 }
 
 export async function buy(u: any, pub: string, strain: string, myName: string, kind = "seed", expectedPrice?: number, n = 1) {
-  if (!Number.isSafeInteger(n) || n < 1) return { error: "Укажи количество семян" };
-  if (n !== 1 && (kind !== "seed" || pub === ANOM_PUB || strain === "anomaly")) return { error: "Этот товар покупается по одному" };
+  if (!Number.isSafeInteger(n) || n < 1) return { error: "Укажи количество товара" };
+  if (n !== 1 && (pub === ANOM_PUB || strain === "anomaly")) return { error: "Этот товар покупается по одному" };
   if (pub === ANOM_PUB) return strain === "anomaly" ? buyAnomaly(u, expectedPrice) : { error: "Такого товара нет" };
   const [f] = await q("SELECT user FROM f_farms WHERE pub = ?", [pub]);
   if (!f || Number(f[0]) === u.id) return { error: "Лавка не найдена" };
-  if (kind === "item") { await ensureFarm(u); return buyItem(u, Number(f[0]), pub, strain, myName, expectedPrice); }
+  if (kind === "item") { await ensureFarm(u); return buyItem(u, Number(f[0]), pub, strain, myName, n, expectedPrice); }
   if (CROPS[strain] && !CROPS[strain].odd) return { error: "Такого товара нет" };
   const s = (await strains([strain]))[strain];
   if (!s) return { error: "Такого товара нет" };

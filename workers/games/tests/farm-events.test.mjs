@@ -698,3 +698,38 @@ test("2047 — восстановление старых выпадений и �
     assert.equal(replayRun(49,log+"|",run),null);
   }
 });
+
+test("покупка пачки товаров проводит одну продажу и оставляет остаток на прилавке", async (t) => {
+  const { db, q } = makeFarm(t);
+  db.exec(`
+    UPDATE f_farms SET dust=100 WHERE user=101;
+    INSERT INTO f_farms (user,pub,dust,created) VALUES (102,'seller',20,1);
+    INSERT INTO f_builds (user,kind,at) VALUES (101,'barn',1),(102,'shop',1);
+    INSERT INTO f_stall (user,item,listed) VALUES (102,'p:egg',7);
+  `);
+  const unit = farm.stallPrice(5);
+  const bought = await farm.buy(player, "seller", "p:egg", "Покупатель", "item", unit, 4);
+  assert.equal(bought.ok, true);
+  assert.equal(bought.price, unit * 4);
+  assert.equal(bought.remaining, 3);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE user=101 AND strain='p:egg'"), [[4]]);
+  const balances = [[100 - unit * 4], [20 + unit * 4]];
+  assert.deepEqual(await q("SELECT dust FROM f_farms ORDER BY user"), balances);
+  assert.deepEqual(await q("SELECT price FROM f_sales"), [[unit * 4]]);
+  assert.deepEqual(await q("SELECT n FROM f_feed WHERE kind='buy'"), [[4]]);
+
+  const staleStock = await farm.buy(player, "seller", "p:egg", "Покупатель", "item", unit, 4);
+  assert.equal(staleStock.market_changed, true);
+  db.exec("INSERT INTO f_prices (user,item,price) VALUES (102,'p:egg',9)");
+  const stalePrice = await farm.buy(player, "seller", "p:egg", "Покупатель", "item", unit, 2);
+  assert.equal(stalePrice.market_changed, true);
+  assert.deepEqual(await q("SELECT dust FROM f_farms ORDER BY user"), balances);
+  assert.deepEqual(await q("SELECT listed FROM f_stall WHERE user=102 AND item='p:egg'"), [[3]]);
+  assert.deepEqual(await q("SELECT count FROM f_barn WHERE user=101 AND strain='p:egg'"), [[4]]);
+  assert.deepEqual(await q("SELECT count(*) FROM f_sales"), [[1]]);
+  db.exec("UPDATE f_farms SET dust=10 WHERE user=101");
+  const insufficient = await farm.buy(player, "seller", "p:egg", "Покупатель", "item", 9, 2);
+  assert.equal(insufficient.error, "Не хватает звёздной пыли");
+  assert.deepEqual(await q("SELECT listed FROM f_stall WHERE user=102 AND item='p:egg'"), [[3]]);
+  assert.deepEqual(await q("SELECT count(*) FROM f_sales"), [[1]]);
+});
