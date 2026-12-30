@@ -18,6 +18,15 @@ window.FILMS = [
     url: "https://www.imdb.com/title/tt39158705/",
   },
   {
+    title: "Secret Service",
+    titleRu: "Секретная Служба",
+    year: "2026",
+    role: "Original Series Score",
+    poster: "posters/secret-service-ep1.webp",
+    wide: true,
+    url: "https://lololoshka.fandom.com/ru/wiki/Секретная_Служба",
+  },
+  {
     title: "Workshop 47",
     titleRu: "Мастерская 47",
     year: "2025",
